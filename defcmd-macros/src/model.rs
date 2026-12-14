@@ -2,7 +2,9 @@
 
 use syn::ext::IdentExt;
 use syn::parse::ParseStream;
-use syn::{Attribute, Expr, ExprLit, FnArg, Ident, ItemFn, Lit, LitInt, Meta, Pat, Token, Type};
+use syn::{
+    Attribute, Expr, ExprLit, FnArg, Ident, ItemFn, Lit, LitInt, LitStr, Meta, Pat, Token, Type,
+};
 
 /// How a parameter's type is treated, decided syntactically by the last path segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,8 @@ pub struct Param {
     pub short: Option<char>,
     /// Marked `#[flag(global)]`.
     pub global: bool,
+    /// The env var name of `#[flag(env = "NAME")]`.
+    pub env: Option<String>,
     /// The expression of `#[default(expr)]`.
     pub default: Option<Expr>,
     pub ty: Type,
@@ -104,6 +108,7 @@ struct FlagNames {
     long: Option<String>,
     short: Option<char>,
     global: bool,
+    env: Option<String>,
 }
 
 /// One word of a flag name: an identifier (keywords allowed) or an integer.
@@ -125,9 +130,9 @@ pub fn valid_long_name(long: &str) -> bool {
         && long.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// Parses the arguments of `#[flag(..)]`: `global`, `-x`, `--long` and `--long-name`, comma
-/// separated, at most one of each. `-x` and `--long` are not Rust expressions, so the tokens are
-/// read by hand.
+/// Parses the arguments of `#[flag(..)]`: `global`, `-x`, `--long`, `--long-name` and
+/// `env = "NAME"`, comma separated, at most one of each. `-x` and `--long` are not Rust
+/// expressions, so the tokens are read by hand.
 fn parse_flag_names(input: ParseStream) -> syn::Result<FlagNames> {
     let mut names = FlagNames::default();
     while !input.is_empty() {
@@ -136,6 +141,35 @@ fn parse_flag_names(input: ParseStream) -> syn::Result<FlagNames> {
             let word: Ident = input.parse()?;
             if std::mem::replace(&mut names.global, true) {
                 return Err(syn::Error::new(word.span(), "a flag is global only once"));
+            }
+            if !input.is_empty() {
+                input.parse::<Token![,]>()?;
+            }
+            continue;
+        }
+        // `env = "NAME"`: the value can also be given by an environment variable.
+        if input.peek(Ident) && input.fork().parse::<Ident>()? == "env" {
+            let word: Ident = input.parse()?;
+            if !input.peek(Token![=]) {
+                return Err(syn::Error::new(
+                    word.span(),
+                    "`env` needs a name: `env = \"NAME\"`",
+                ));
+            }
+            input.parse::<Token![=]>()?;
+            let lit: LitStr = input.parse()?;
+            let name = lit.value();
+            if name.is_empty() {
+                return Err(syn::Error::new(
+                    lit.span(),
+                    "the env var name must not be empty",
+                ));
+            }
+            if names.env.replace(name).is_some() {
+                return Err(syn::Error::new(
+                    word.span(),
+                    "a flag reads its env var only once",
+                ));
             }
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;
@@ -311,6 +345,7 @@ impl Command {
                 explicit_long: names.long,
                 short: names.short,
                 global: names.global,
+                env: names.env,
                 default,
                 ty: (*pat_type.ty).clone(),
                 kind,
@@ -617,6 +652,54 @@ mod tests {
             "expected `,`"
         );
     }
+    #[test]
+    fn env_name_comes_from_the_attribute() {
+        let env = |f: ItemFn| command(f).params[0].env.clone();
+        assert_eq!(env(parse_quote! { fn main(#[flag] x: bool) {} }), None);
+        assert_eq!(
+            env(parse_quote! { fn main(#[flag(env = "JOBS")] x: u8) {} }).as_deref(),
+            Some("JOBS")
+        );
+        assert_eq!(
+            env(parse_quote! { fn main(#[flag(-j, env = "JOBS")] x: u8) {} }).as_deref(),
+            Some("JOBS")
+        );
+        assert_eq!(
+            env(parse_quote! { fn main(#[flag(env = "JOBS", -j, --jobs)] x: u8) {} }).as_deref(),
+            Some("JOBS")
+        );
+        assert_eq!(
+            env(parse_quote! { fn main(#[flag(global, env = "DEPLOY_ENV")] x: String) {} })
+                .as_deref(),
+            Some("DEPLOY_ENV")
+        );
+    }
+
+    #[test]
+    fn bad_env_attributes_are_errors() {
+        assert_eq!(
+            error(parse_quote! { fn main(#[flag(env)] x: bool) {} }),
+            "`env` needs a name: `env = \"NAME\"`"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[flag(env = "")] x: bool) {} }),
+            "the env var name must not be empty"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[flag(env = "A", env = "B")] x: bool) {} }),
+            "a flag reads its env var only once"
+        );
+        // A near miss is still read as a bad flag name, not as `env`.
+        assert_eq!(
+            error(parse_quote! { fn main(#[flag(envv = "A")] x: bool) {} }),
+            "expected `-`"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[flag(-j env = "A")] x: bool) {} }),
+            "expected `,`"
+        );
+    }
+
     #[test]
     fn hyphenated_and_keyword_long_names() {
         let long = |f: ItemFn| names(f).0.unwrap();

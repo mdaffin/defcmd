@@ -58,6 +58,8 @@ The doc comment on a command is its help text; the doc comment on each parameter
   no list of subcommands and no `parent` to manage. Missing middle nodes become help-only groups.
 - **Global flags.** `#[flag(global)]` on the root makes a flag accepted by every command, before or
   after the subcommand word; commands that read it repeat the flag.
+- **Environment variables.** `#[flag(env = "NAME")]` lets a flag take its value from the
+  environment; the command line wins over the env var, the env var over `#[default]`.
 - **Exit codes.** A command returns `()`, [`std::process::ExitCode`], or a `Result` with a
   `Display` error. `Err` exits 1, usage errors exit 2, and `--help`/`--version` exit 0.
 - **Testing.** `try_run`/`try_run_with` run the registered commands from an explicit argument list
@@ -67,19 +69,20 @@ The doc comment on a command is its help text; the doc comment on each parameter
 
 Every parameter is a positional unless it has `#[flag]`. All flags are optional.
 
-| Declaration | Meaning |
-|---|---|
-| `x: T` | required positional |
-| `x: Option<T>` | optional positional |
-| `#[default(expr)] x: T` | optional positional with a default |
-| `x: Vec<T>` or `#[rest] x: Vec<T>` | variadic positionals, last |
-| `#[flag] x: bool` | switch |
-| `#[flag] x: Option<T>` | value flag |
-| `#[flag] #[default(expr)] x: T` | value flag with a default |
-| `#[flag] x: Vec<T>` | repeatable value flag |
-| `#[flag] x: Option<bool>` | tri-state switch (also `--no-x`) |
-| `#[flag] #[default(true)] x: bool` | negatable switch (also `--no-x`) |
-| `#[flag(global)] x: T` | global flag, on the root and repeated on the commands that read it |
+| Declaration                        | Meaning                                                            |
+| ---------------------------------- | ------------------------------------------------------------------ |
+| `x: T`                             | required positional                                                |
+| `x: Option<T>`                     | optional positional                                                |
+| `#[default(expr)] x: T`            | optional positional with a default                                 |
+| `x: Vec<T>` or `#[rest] x: Vec<T>` | variadic positionals, last                                         |
+| `#[flag] x: bool`                  | switch                                                             |
+| `#[flag] x: Option<T>`             | value flag                                                         |
+| `#[flag] #[default(expr)] x: T`    | value flag with a default                                          |
+| `#[flag] x: Vec<T>`                | repeatable value flag                                              |
+| `#[flag] x: Option<bool>`          | tri-state switch (also `--no-x`)                                   |
+| `#[flag] #[default(true)] x: bool` | negatable switch (also `--no-x`)                                   |
+| `#[flag(global)] x: T`             | global flag, on the root and repeated on the commands that read it |
+| `#[flag(env = "NAME")] x: T`       | flag whose value the env var `NAME` can provide                    |
 
 ```rust
 use defcmd::command;
@@ -345,6 +348,43 @@ $ deploy push api --env prod
 push api to prod
 ```
 
+## Environment variables
+
+`#[flag(env = "NAME")]` lets the environment variable `NAME` provide a flag's value. The command
+line wins over the env var, and the env var over `#[default]`; help shows the env var next to the
+default, e.g. `(default: 8080, env: PORT)`. Only flags read the environment — positionals never do
+— and `--help`/`--version` print before the env vars are read. A value that does not parse is a
+usage error that names the flag, like a bad value on the command line.
+
+```rust
+use defcmd::command;
+
+/// Serve a directory over HTTP.
+#[command]
+fn main(
+    /// Port to listen on.
+    #[flag(env = "PORT")]
+    #[default(8080)]
+    port: u16,
+    /// Log every request.
+    #[flag(-v, env = "VERBOSE")]
+    verbose: bool,
+) {
+    println!("serving on port {port} verbose={verbose}");
+}
+```
+
+```text
+$ serve
+serving on port 8080 verbose=false
+$ PORT=9000 serve
+serving on port 9000 verbose=false
+$ PORT=9000 serve --port 3000
+serving on port 3000 verbose=false
+$ PORT=abc serve
+Error: invalid value 'abc' for '--port': expected int
+```
+
 ## Return values and exit codes
 
 A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with an error that is
@@ -356,11 +396,11 @@ line and a `help:` line to stderr and exit 2.
 A command that wants its own codes returns `ExitCode` or `Result<ExitCode, E>`. Nothing in a
 command body is expected to call `std::process::exit`.
 
-| Command returns | Result |
-|---|---|
-| `()` | exit 0 |
-| `ExitCode` | exit with that code, nothing printed |
-| `Result<T, E>` | `T` is any of these, `E: Display`; `Err(e)` prints `Error: {e:#}` and exits 1 |
+| Command returns | Result                                                                        |
+| --------------- | ----------------------------------------------------------------------------- |
+| `()`            | exit 0                                                                        |
+| `ExitCode`      | exit with that code, nothing printed                                          |
+| `Result<T, E>`  | `T` is any of these, `E: Display`; `Err(e)` prints `Error: {e:#}` and exits 1 |
 
 Exit codes used by defcmd itself: `0` for success and `--help`/`--version` (written to stdout),
 `1` when the command returned `Err`, and `2` for a usage error (written to stderr).
@@ -414,11 +454,11 @@ cargo run --example copy
 cargo run --example fetch
 cargo run --example todo
 cargo run --example deploy
+cargo run --example serve
 ```
 
 Each example is named after the binary whose signature it shows; `copy` (a single file copy)
 represents the `flags_and_arguments.rs` example, which also demonstrates the subcommands it contains.
-```
 
 ## More
 

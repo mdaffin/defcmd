@@ -1,0 +1,5 @@
+error: a flag reads its env var only once
+ --> tests/ui/env_twice.rs:4:26
+  |
+4 | fn run(#[flag(env = "A", env = "B")] verbose: bool) {
+  |                          ^^^

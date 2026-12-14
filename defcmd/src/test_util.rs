@@ -18,6 +18,7 @@ pub const fn positional(name: &'static str) -> ParamSpec {
         repeatable: false,
         negatable: false,
         global: false,
+        env: None,
     }
 }
 
@@ -36,6 +37,7 @@ pub const fn switch(name: &'static str, long: &'static str) -> ParamSpec {
         repeatable: false,
         negatable: false,
         global: false,
+        env: None,
     }
 }
 
@@ -94,4 +96,12 @@ pub const fn negatable(p: ParamSpec) -> ParamSpec {
 /// `p` marked as a global flag.
 pub const fn global(p: ParamSpec) -> ParamSpec {
     ParamSpec { global: true, ..p }
+}
+
+/// `p` with its env var set.
+pub const fn with_env(p: ParamSpec, env: &'static str) -> ParamSpec {
+    ParamSpec {
+        env: Some(env),
+        ..p
+    }
 }

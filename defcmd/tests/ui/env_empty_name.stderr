@@ -1,0 +1,5 @@
+error: the env var name must not be empty
+ --> tests/ui/env_empty_name.rs:4:21
+  |
+4 | fn run(#[flag(env = "")] verbose: bool) {
+  |                     ^^

@@ -41,6 +41,11 @@ path = "examples/values.rs"
 name = "deploy"
 path = "examples/global_flags.rs"
 
+# And `serve` for `examples/env_vars.rs`.
+[[example]]
+name = "serve"
+path = "examples/env_vars.rs"
+
 # A deliberately invalid tree, run by `tests/examples.rs` to see start-up validation panic.
 [[example]]
 name = "clashing"
