@@ -238,6 +238,10 @@ pub(crate) fn parse(
 /// reads the value of the root flag with the same long name when parsing is done. A flag of
 /// `spec` that is not global cannot be followed by a subcommand word, since it would have no
 /// effect.
+///
+/// A flag the command line did not give reads its `env` var, if it names one that is set; a
+/// redeclared global flag falls back to the env var of the root flag it redeclares. The command
+/// line wins over the env var, and the env var over `#[default]`.
 pub(crate) fn parse_with_globals(
     spec: &'static CommandSpec,
     args: &[OsString],
@@ -394,6 +398,24 @@ pub(crate) fn parse_with_globals(
     for (i, p) in spec.params.iter().enumerate().filter(|(_, p)| p.global) {
         if let Some(g) = globals.iter().position(|g| p.redeclares(g)) {
             raw[i] = store[g].clone();
+        }
+    }
+    // A flag the command line did not give takes its value from its env var, when it names one
+    // that is set. The command line wins; the env var wins over `#[default]`, which the glue
+    // applies only to a value that is still absent. A redeclared global flag reads its own env
+    // var, falling back to the root flag's, so `env` on the root applies at every command.
+    // Positionals never read env vars.
+    for (i, p) in spec.params.iter().enumerate() {
+        if p.kind == ParamKind::Positional || !matches!(raw[i], Raw::Absent) {
+            continue;
+        }
+        let env = p
+            .env
+            .or_else(|| globals.iter().find(|g| p.redeclares(g)).and_then(|g| g.env));
+        if let Some(name) = env
+            && let Some(value) = std::env::var_os(name)
+        {
+            raw[i] = Raw::Values(vec![value]);
         }
     }
     Ok(Outcome::Run(Parsed { spec, raw }))
@@ -1623,5 +1645,313 @@ mod global_tests {
         let out = parse_with_globals(&R, &args(&["-h", "x"]), &|_| None, &P, &mut s).unwrap();
         assert!(matches!(out, Outcome::Run(_)));
         assert_eq!(values(&s[0]), ["x"]);
+    }
+}
+
+/// Env vars: a flag the command line did not give takes its value from its env var.
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+    use crate::spec::ParamSpec;
+    use crate::test_util::{flag, global, negatable, positional, switch, with_env};
+
+    fn args(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
+    }
+
+    fn run(
+        spec: &'static CommandSpec,
+        globals: &'static [ParamSpec],
+        a: &[&str],
+        store: &mut [Raw],
+    ) -> Result<Outcome, UsageError> {
+        parse_with_globals(spec, &args(a), &|_| None, globals, store)
+    }
+
+    // Every test owns its env var names, so no two tests race on one var.
+    fn set(name: &str, value: &str) {
+        // SAFETY: the name belongs to this test alone, and no other thread touches the env.
+        unsafe { std::env::set_var(name, value) };
+    }
+
+    fn unset(name: &str) {
+        // SAFETY: the name belongs to this test alone, and no other thread touches the env.
+        unsafe { std::env::remove_var(name) };
+    }
+
+    #[test]
+    fn env_fills_a_flag_the_command_line_did_not_give() {
+        static P: [ParamSpec; 1] = [with_env(flag("level", "level"), "DEFENV_FILL")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        set("DEFENV_FILL", "4");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<u8>(0).unwrap(), Some(4));
+    }
+
+    #[test]
+    fn the_command_line_wins_over_env() {
+        static P: [ParamSpec; 1] = [with_env(flag("level", "level"), "DEFENV_WINS")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        set("DEFENV_WINS", "4");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &["--level", "8"], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<u8>(0).unwrap(), Some(8));
+    }
+
+    #[test]
+    fn an_unset_env_var_leaves_the_flag_absent() {
+        static P: [ParamSpec; 1] = [with_env(flag("level", "level"), "DEFENV_UNSET")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        unset("DEFENV_UNSET");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        // Absent is what lets the generated glue apply `#[default]`.
+        assert_eq!(p.raw[0], Raw::Absent);
+    }
+
+    #[test]
+    fn an_invalid_env_value_errors_like_an_invalid_command_line_value() {
+        static P: [ParamSpec; 1] = [with_env(flag("level", "level"), "DEFENV_BAD")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        set("DEFENV_BAD", "abc");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(
+            p.get_opt::<u8>(0).unwrap_err().to_string(),
+            "invalid value 'abc' for '--level': expected int"
+        );
+    }
+
+    #[test]
+    fn a_switch_reads_its_env_var() {
+        static P: [ParamSpec; 1] = [with_env(switch("verbose", "verbose"), "DEFENV_SWITCH")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        let mut s = vec![Raw::Absent; 1];
+        set("DEFENV_SWITCH", "false");
+        let Outcome::Run(p) = run(&SPEC, &P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<bool>(0).unwrap(), Some(false));
+        set("DEFENV_SWITCH", "true");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<bool>(0).unwrap(), Some(true));
+    }
+
+    #[test]
+    fn an_empty_env_value_counts_as_a_value() {
+        static P: [ParamSpec; 1] = [with_env(switch("verbose", "verbose"), "DEFENV_EMPTY")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        set("DEFENV_EMPTY", "");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(
+            p.get_opt::<bool>(0).unwrap_err().to_string(),
+            "invalid value '' for '--verbose': expected bool"
+        );
+    }
+
+    #[test]
+    fn a_redeclared_global_falls_back_to_the_root_env_var() {
+        static ROOT_P: [ParamSpec; 1] = [global(with_env(
+            switch("verbose", "verbose"),
+            "DEFENV_FALLBACK",
+        ))];
+        // The child redeclares --verbose without an env var of its own.
+        static LIST_P: [ParamSpec; 1] = [global(switch("verbose", "verbose"))];
+        static LIST: CommandSpec = CommandSpec {
+            path: &["list"],
+            aliases: &[],
+            doc: "",
+            params: &LIST_P,
+            version: None,
+        };
+        set("DEFENV_FALLBACK", "true");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&LIST, &ROOT_P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<bool>(0).unwrap(), Some(true));
+    }
+
+    #[test]
+    fn a_redeclared_global_prefers_its_own_env_var() {
+        static ROOT_P: [ParamSpec; 1] = [global(with_env(
+            switch("verbose", "verbose"),
+            "DEFENV_OWN_ROOT",
+        ))];
+        static LIST_P: [ParamSpec; 1] = [global(with_env(
+            switch("verbose", "verbose"),
+            "DEFENV_OWN_LOCAL",
+        ))];
+        static LIST: CommandSpec = CommandSpec {
+            path: &["list"],
+            aliases: &[],
+            doc: "",
+            params: &LIST_P,
+            version: None,
+        };
+        set("DEFENV_OWN_ROOT", "true");
+        set("DEFENV_OWN_LOCAL", "false");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&LIST, &ROOT_P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<bool>(0).unwrap(), Some(false));
+    }
+
+    #[test]
+    fn an_own_env_var_that_is_unset_does_not_fall_back_to_the_root() {
+        static ROOT_P: [ParamSpec; 1] = [global(with_env(
+            switch("verbose", "verbose"),
+            "DEFENV_NFB_ROOT",
+        ))];
+        static LIST_P: [ParamSpec; 1] = [global(with_env(
+            switch("verbose", "verbose"),
+            "DEFENV_NFB_LOCAL",
+        ))];
+        static LIST: CommandSpec = CommandSpec {
+            path: &["list"],
+            aliases: &[],
+            doc: "",
+            params: &LIST_P,
+            version: None,
+        };
+        set("DEFENV_NFB_ROOT", "true");
+        unset("DEFENV_NFB_LOCAL");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&LIST, &ROOT_P, &[], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.raw[0], Raw::Absent);
+    }
+
+    #[test]
+    fn a_given_global_wins_over_the_root_env_var() {
+        static ROOT_P: [ParamSpec; 1] = [global(with_env(
+            negatable(switch("verbose", "verbose")),
+            "DEFENV_GIVEN",
+        ))];
+        static LIST_P: [ParamSpec; 1] = [global(negatable(switch("verbose", "verbose")))];
+        static LIST: CommandSpec = CommandSpec {
+            path: &["list"],
+            aliases: &[],
+            doc: "",
+            params: &LIST_P,
+            version: None,
+        };
+        // `--no-verbose` on the command line beats the env var's `true`.
+        set("DEFENV_GIVEN", "true");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&LIST, &ROOT_P, &["--no-verbose"], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get_opt::<bool>(0).unwrap(), Some(false));
+    }
+
+    #[test]
+    fn positionals_never_read_env() {
+        static P: [ParamSpec; 1] = [with_env(positional("target"), "DEFENV_POS")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &["go"],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        set("DEFENV_POS", "from env");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Run(p) = run(&SPEC, &P, &["given"], &mut s).unwrap() else {
+            panic!("expected Run");
+        };
+        assert_eq!(p.get::<String>(0).unwrap(), "given");
+    }
+
+    #[test]
+    fn help_does_not_run_the_env_fill() {
+        static P: [ParamSpec; 1] = [with_env(flag("level", "level"), "DEFENV_HELP")];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        // An invalid value would fail conversion, but `--help` returns before the env fill.
+        set("DEFENV_HELP", "abc");
+        let mut s = vec![Raw::Absent; 1];
+        let Outcome::Help = run(&SPEC, &P, &["--help"], &mut s).unwrap() else {
+            panic!("expected Help");
+        };
+    }
+
+    #[test]
+    fn a_missing_positional_still_errors_before_env_fill() {
+        static P: [ParamSpec; 2] = [
+            positional("target"),
+            with_env(flag("out", "out"), "DEFENV_POS_ERR"),
+        ];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &["go"],
+            aliases: &[],
+            doc: "",
+            params: &P,
+            version: None,
+        };
+        set("DEFENV_POS_ERR", "x");
+        let mut s = vec![Raw::Absent; 2];
+        assert_eq!(
+            run(&SPEC, &P, &[], &mut s).unwrap_err().to_string(),
+            "missing required argument 'target'"
+        );
     }
 }

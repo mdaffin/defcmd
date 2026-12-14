@@ -48,6 +48,9 @@ pub struct ParamSpec {
     /// A flag of the root command that every command accepts, before or after the subcommand
     /// word. A subcommand lists it too, with the same names, to receive the value.
     pub global: bool,
+    /// The env var that can supply the value instead of the flag (`#[flag(env = "NAME")]`).
+    /// Flags only; a flag given on the command line wins over the env var.
+    pub env: Option<&'static str>,
 }
 
 impl ParamSpec {
@@ -160,6 +163,7 @@ mod tests {
             repeatable: false,
             negatable: false,
             global: false,
+            env: None,
         },
         ParamSpec {
             name: "dry_run",
@@ -175,6 +179,7 @@ mod tests {
             repeatable: false,
             negatable: false,
             global: false,
+            env: Some("DRY_RUN"),
         },
     ];
 
@@ -193,6 +198,8 @@ mod tests {
         assert_eq!(SPEC.params.len(), 2);
         assert_eq!((SPEC.params[0].type_name)(), "string");
         assert!((SPEC.params[0].possible_values)().is_empty());
+        assert_eq!(SPEC.params[1].env, Some("DRY_RUN"));
+        assert_eq!(SPEC.params[0].env, None);
     }
 
     #[test]

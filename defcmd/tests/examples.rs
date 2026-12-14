@@ -30,9 +30,27 @@ fn example_path(name: &str) -> PathBuf {
 /// Runs example `example` with `argv[0]` set to `argv0`, so output uses the name the example's
 /// docs use (`hello`, `copy`, ...) rather than the file name.
 fn run(example: &str, argv0: &str, args: &[&str]) -> Run {
-    let out = Command::new(example_path(example))
-        .arg0(argv0)
-        .args(args)
+    run_with_env(example, argv0, args, &[], &[])
+}
+
+/// Like [`run`], but removes every name in `clear` from the environment and sets every pair in
+/// `set` before running, so the run does not depend on the surrounding environment.
+fn run_with_env(
+    example: &str,
+    argv0: &str,
+    args: &[&str],
+    clear: &[&str],
+    set: &[(&str, &str)],
+) -> Run {
+    let mut cmd = Command::new(example_path(example));
+    cmd.arg0(argv0).args(args);
+    for name in clear {
+        cmd.env_remove(name);
+    }
+    for (name, value) in set {
+        cmd.env(name, value);
+    }
+    let out = cmd
         .output()
         .unwrap_or_else(|e| panic!("cannot run example `{example}`: {e}"));
     Run {
@@ -561,6 +579,87 @@ Flags:
         let r = deploy(&["push", "--help"]);
         assert_eq!(r.stdout.matches("--env").count(), 1, "{}", r.stdout);
         assert_eq!(r.stdout.matches("--dry-run").count(), 1, "{}", r.stdout);
+    }
+}
+
+mod serve {
+    use super::run_with_env;
+
+    /// The env vars the `serve` example reads. Every run clears them first, so the test does
+    /// not depend on the surrounding environment.
+    const ENV_VARS: &[&str] = &["PORT", "HOST", "VERBOSE"];
+
+    fn serve(args: &[&str], env: &[(&str, &str)]) -> super::Run {
+        run_with_env("serve", "serve", args, ENV_VARS, env)
+    }
+
+    fn ok(args: &[&str], env: &[(&str, &str)], stdout: &str) {
+        let r = serve(args, env);
+        assert_eq!(
+            (r.code, r.stdout.as_str(), r.stderr.as_str()),
+            (0, stdout, ""),
+            "{args:?} {env:?}"
+        );
+    }
+
+    #[test]
+    fn every_value_comes_from_its_default() {
+        ok(&[], &[], "serving . on 127.0.0.1:8080 verbose=false\n");
+    }
+
+    #[test]
+    fn the_env_vars_fill_the_flags_the_command_line_did_not_give() {
+        ok(
+            &[],
+            &[("PORT", "9000"), ("HOST", "0.0.0.0"), ("VERBOSE", "true")],
+            "serving . on 0.0.0.0:9000 verbose=true\n",
+        );
+    }
+
+    #[test]
+    fn the_command_line_wins_over_the_env_vars() {
+        ok(
+            &["--port", "3000"],
+            &[("PORT", "9000"), ("HOST", "0.0.0.0")],
+            "serving . on 0.0.0.0:3000 verbose=false\n",
+        );
+    }
+
+    #[test]
+    fn an_invalid_env_value_is_a_usage_error_like_a_cli_one() {
+        let r = serve(&[], &[("PORT", "abc")]);
+        assert_eq!((r.code, r.stdout.as_str()), (2, ""));
+        assert!(
+            r.stderr
+                .starts_with("Error: invalid value 'abc' for '--port': expected int\n"),
+            "{}",
+            r.stderr
+        );
+    }
+
+    #[test]
+    fn help_shows_the_env_var_next_to_each_flag() {
+        let expected = "\
+Serve a directory over HTTP.
+
+Usage:
+  > serve {flags} (dir)
+
+Flags:
+  -h, --help: Display the help message for this command
+  -V, --version: Print the version
+  --port <int>: Port to listen on. (default: 8080, env: PORT)
+  --host <string>: Address to bind. (default: '127.0.0.1', env: HOST)
+  -v, --verbose: Log every request. (env: VERBOSE)
+
+Parameters:
+  dir <path>: Directory to serve. (optional, default: '.')
+";
+        let r = serve(&["--help"], &[]);
+        assert_eq!(
+            (r.code, r.stdout.as_str(), r.stderr.as_str()),
+            (0, expected, "")
+        );
     }
 }
 

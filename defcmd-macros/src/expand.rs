@@ -256,6 +256,11 @@ fn param_spec(index: usize, p: &Param) -> TokenStream {
         Some(c) => quote!(::core::option::Option::Some(#c)),
         None => quote!(::core::option::Option::None),
     };
+    // `env` is only parsed inside `#[flag(..)]`, so it is always a flag's.
+    let env = match &p.env {
+        Some(name) => quote!(::core::option::Option::Some(#name)),
+        None => quote!(::core::option::Option::None),
+    };
     let default_display = if p.default.is_some() {
         let display = default_display_fn(index);
         quote!(::core::option::Option::Some(#display))
@@ -288,6 +293,7 @@ fn param_spec(index: usize, p: &Param) -> TokenStream {
             repeatable: #repeatable,
             negatable: #negatable,
             global: #global,
+            env: #env,
         }
     }
 }

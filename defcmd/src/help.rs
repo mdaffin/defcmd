@@ -43,7 +43,8 @@ fn entry(head: String, doc: &str) -> String {
 }
 
 /// `-j, --jobs <int>: Number of jobs. (default: 4)`. Switches have no type; the default is
-/// shown only when the parameter has an explicit one. Without a doc the default follows the head
+/// shown only when the parameter has an explicit one. A flag that reads an env var shows it in
+/// the same note, e.g. `(default: 4, env: JOBS)`. Without a doc the note follows the head
 /// directly.
 fn flag_entry(p: &ParamSpec) -> String {
     let mut head = String::new();
@@ -57,13 +58,16 @@ fn flag_entry(p: &ParamSpec) -> String {
     if p.kind == ParamKind::Flag {
         head.push_str(&format!(" <{}>", (p.type_name)()));
     }
-    let default = if p.repeatable {
-        Some("(repeatable)".to_string())
-    } else {
-        p.default_display
-            .and_then(|show| show())
-            .map(|d| format!("(default: {d})"))
-    };
+    let mut note: Vec<String> = Vec::new();
+    if p.repeatable {
+        note.push("repeatable".to_string());
+    } else if let Some(d) = p.default_display.and_then(|show| show()) {
+        note.push(format!("default: {d}"));
+    }
+    if let Some(env) = p.env {
+        note.push(format!("env: {env}"));
+    }
+    let default = (!note.is_empty()).then(|| format!("({})", note.join(", ")));
     match (p.doc.is_empty(), default) {
         (_, None) => entry(head, p.doc),
         (true, Some(d)) => format!("  {head} {d}"),
@@ -201,7 +205,8 @@ mod tests {
     use super::*;
     use crate::spec::ParamSpec;
     use crate::test_util::{
-        documented, flag, negatable, optional, positional, repeatable, rest, switch, with_short,
+        documented, flag, negatable, optional, positional, repeatable, rest, switch, with_env,
+        with_short,
     };
     use crate::value::FromArg;
 
@@ -602,6 +607,42 @@ Flags:
   -x, --exclude <string>: Skip files matching a pattern. (repeatable)
   --include <string> (repeatable)
   --retries <int>: Retry count.
+";
+        assert_eq!(render_help(&SPEC, "app", &[], &[]), expected);
+    }
+
+    #[test]
+    fn flags_that_read_an_env_var_show_it_in_the_note() {
+        static PARAMS: [ParamSpec; 3] = [
+            with_short(
+                ParamSpec {
+                    default_display: Some(one),
+                    ..documented(
+                        int_flag(with_env(flag("jobs", "jobs"), "JOBS")),
+                        "Number of jobs.",
+                    )
+                },
+                'j',
+            ),
+            repeatable(with_env(flag("include", "include"), "INCLUDE")),
+            with_env(switch("quiet", "quiet"), "QUIET"),
+        ];
+        static SPEC: CommandSpec = CommandSpec {
+            path: &[],
+            aliases: &[],
+            doc: "",
+            params: &PARAMS,
+            version: None,
+        };
+        let expected = "\
+Usage:
+  > app {flags}
+
+Flags:
+  -h, --help: Display the help message for this command
+  -j, --jobs <int>: Number of jobs. (default: 1, env: JOBS)
+  --include <string> (repeatable, env: INCLUDE)
+  --quiet (env: QUIET)
 ";
         assert_eq!(render_help(&SPEC, "app", &[], &[]), expected);
     }

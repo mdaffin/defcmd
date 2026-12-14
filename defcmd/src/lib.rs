@@ -38,6 +38,7 @@
 //! | `#[flag] x: Vec<T>` | repeatable value flag |
 //! | `#[flag] x: Option<bool>` | tri-state switch (also `--no-x`) |
 //! | `#[flag(global)] x: T` | global flag, on the root and repeated on the commands that read it |
+//! | `#[flag(env = "NAME")] x: T` | flag whose value the env var `NAME` can provide |
 //!
 //! `#[flag(-j)]`, `#[flag(--jobs)]` and `#[flag(--jobs, -j)]` choose the short and long names.
 //! Values are parsed with [`FromArg`], which is provided for strings, paths, integers, floats,
@@ -60,6 +61,28 @@
 //!
 //! #[command]
 //! fn build(#[flag(global, -v)] verbose: bool) {}
+//! ```
+//!
+//! # Environment variables
+//!
+//! `#[flag(env = "NAME")]` lets the environment variable `NAME` provide a flag's value. The
+//! command line wins over the env var, and the env var over `#[default]`; help shows the env var
+//! next to the default. Only flags read the environment, and `--help`/`--version` print before the
+//! env vars are read. A value that does not parse is a usage error that names the flag, like a bad
+//! value on the command line. A redeclared global flag reads its own env var, falling back to the
+//! root's.
+//!
+//! ```no_run
+//! use defcmd::command;
+//!
+//! #[command]
+//! fn main(
+//!     #[flag(env = "PORT")]
+//!     #[default(8080)]
+//!     port: u16,
+//! ) {
+//!     let _ = port;
+//! }
 //! ```
 //!
 //! # Return values and exit codes
@@ -86,6 +109,7 @@
 //! | `values.rs` | value types, enums, `FromStr` types, custom parsers |
 //! | `nushell_style.rs` | a subcommand tree from names |
 //! | `global_flags.rs` | root flags that every command accepts |
+//! | `env_vars.rs` | flags that read their value from an env var |
 //! | `error_handling.rs` | return types, errors, exit codes |
 #![warn(missing_docs)]
 

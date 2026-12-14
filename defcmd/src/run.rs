@@ -753,6 +753,7 @@ Flags:
             type_name: <u8 as crate::value::FromArg>::type_name,
             possible_values: <u8 as crate::value::FromArg>::possible_values,
             default_display: Some(priority_default),
+            env: None,
             ..with_short(
                 documented(flag("priority", "priority"), "1 (low) to 3 (high)."),
                 'p',
