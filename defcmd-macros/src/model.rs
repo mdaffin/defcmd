@@ -35,6 +35,10 @@ pub struct Param {
     pub flag: bool,
     /// Marked `#[rest]`.
     pub rest: bool,
+    /// `#[rest(passthrough)]`: the rest collects the remaining tokens as they are.
+    pub passthrough: bool,
+    /// `#[rest(required)]`: the rest needs at least one value.
+    pub required: bool,
     /// The long name given in `#[flag(--long)]`; the derived name is used when `None`.
     pub explicit_long: Option<String>,
     /// The short name given in `#[flag(-x)]`.
@@ -109,6 +113,13 @@ struct FlagNames {
     short: Option<char>,
     global: bool,
     env: Option<String>,
+}
+
+/// The words given in `#[rest(..)]`.
+#[derive(Default)]
+struct RestArgs {
+    passthrough: bool,
+    required: bool,
 }
 
 /// One word of a flag name: an identifier (keywords allowed) or an integer.
@@ -219,6 +230,46 @@ fn parse_flag_names(input: ParseStream) -> syn::Result<FlagNames> {
     Ok(names)
 }
 
+/// Parses the arguments of `#[rest(..)]`: `passthrough` and `required`, comma separated, at most
+/// one each, in any order.
+fn parse_rest_args(input: ParseStream) -> syn::Result<RestArgs> {
+    let mut args = RestArgs::default();
+    while !input.is_empty() {
+        let word: Ident = input.parse()?;
+        match word.to_string().as_str() {
+            "passthrough" => {
+                if std::mem::replace(&mut args.passthrough, true) {
+                    return Err(syn::Error::new(
+                        word.span(),
+                        "a rest is passthrough only once",
+                    ));
+                }
+            }
+            "required" => {
+                if std::mem::replace(&mut args.required, true) {
+                    return Err(syn::Error::new(word.span(), "a rest is required only once"));
+                }
+            }
+            other => {
+                return Err(syn::Error::new(
+                    word.span(),
+                    format!("`#[rest]` takes only `passthrough` and `required`, not `{other}`"),
+                ));
+            }
+        }
+        if input.peek(Token![=]) {
+            return Err(syn::Error::new(
+                word.span(),
+                format!("`{word}` takes no value"),
+            ));
+        }
+        if !input.is_empty() {
+            input.parse::<Token![,]>()?;
+        }
+    }
+    Ok(args)
+}
+
 impl Command {
     pub fn from_fn(f: &ItemFn) -> syn::Result<Command> {
         let mut params = Vec::new();
@@ -234,6 +285,8 @@ impl Command {
             };
             let mut flag = false;
             let mut rest = false;
+            let mut passthrough = false;
+            let mut required = false;
             let mut optional = false;
             let mut names = FlagNames::default();
             let mut default = None;
@@ -261,13 +314,19 @@ impl Command {
                     if rest {
                         return Err(syn::Error::new_spanned(attr, "duplicate `#[rest]`"));
                     }
-                    let Meta::Path(_) = &attr.meta else {
-                        return Err(syn::Error::new_spanned(
-                            attr,
-                            "`#[rest]` takes no arguments",
-                        ));
+                    let args = match &attr.meta {
+                        Meta::Path(_) => RestArgs::default(),
+                        Meta::List(_) => attr.parse_args_with(parse_rest_args)?,
+                        Meta::NameValue(_) => {
+                            return Err(syn::Error::new_spanned(
+                                attr,
+                                "use `#[rest]` or `#[rest(passthrough, required)]`",
+                            ));
+                        }
                     };
                     rest = true;
+                    passthrough = args.passthrough;
+                    required = args.required;
                 } else if attr.path().is_ident("optional") {
                     if optional {
                         return Err(syn::Error::new_spanned(attr, "duplicate `#[optional]`"));
@@ -342,6 +401,8 @@ impl Command {
                 doc: doc_of(&pat_type.attrs),
                 flag,
                 rest,
+                passthrough,
+                required,
                 explicit_long: names.long,
                 short: names.short,
                 global: names.global,
@@ -795,6 +856,74 @@ mod tests {
         assert_eq!(
             error(parse_quote! { fn main(#[default(1)] #[default(2)] x: u8) {} }),
             "duplicate `#[default]`"
+        );
+    }
+
+    #[test]
+    fn rest_arguments_are_bare_words_in_any_order() {
+        let flags = |f: ItemFn| {
+            let p = &command(f).params[0];
+            (p.rest, p.passthrough, p.required)
+        };
+        assert_eq!(
+            flags(parse_quote! { fn main(a: Vec<String>) {} }),
+            (false, false, false)
+        );
+        assert_eq!(
+            flags(parse_quote! { fn main(#[rest] a: Vec<String>) {} }),
+            (true, false, false)
+        );
+        assert_eq!(
+            flags(parse_quote! { fn main(#[rest(passthrough)] a: Vec<String>) {} }),
+            (true, true, false)
+        );
+        assert_eq!(
+            flags(parse_quote! { fn main(#[rest(required)] a: Vec<String>) {} }),
+            (true, false, true)
+        );
+        assert_eq!(
+            flags(parse_quote! { fn main(#[rest(passthrough, required)] a: Vec<String>) {} }),
+            (true, true, true)
+        );
+        assert_eq!(
+            flags(parse_quote! { fn main(#[rest(required, passthrough)] a: Vec<String>) {} }),
+            (true, true, true)
+        );
+        assert_eq!(
+            flags(parse_quote! { fn main(#[rest(passthrough,)] a: Vec<String>) {} }),
+            (true, true, false)
+        );
+    }
+
+    #[test]
+    fn bad_rest_arguments_are_errors() {
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest(passthrough, passthrough)] a: Vec<String>) {} }),
+            "a rest is passthrough only once"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest(required, required)] a: Vec<String>) {} }),
+            "a rest is required only once"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest(nope)] a: Vec<String>) {} }),
+            "`#[rest]` takes only `passthrough` and `required`, not `nope`"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest(passthrough = true)] a: Vec<String>) {} }),
+            "`passthrough` takes no value"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest(passthrough required)] a: Vec<String>) {} }),
+            "expected `,`"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest = true] a: Vec<String>) {} }),
+            "use `#[rest]` or `#[rest(passthrough, required)]`"
+        );
+        assert_eq!(
+            error(parse_quote! { fn main(#[rest] #[rest] a: Vec<String>) {} }),
+            "duplicate `#[rest]`"
         );
     }
 }

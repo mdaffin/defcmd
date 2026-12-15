@@ -15,6 +15,8 @@ pub const fn positional(name: &'static str) -> ParamSpec {
         default_display: None,
         optional: false,
         rest: false,
+        passthrough: false,
+        required: false,
         repeatable: false,
         negatable: false,
         global: false,
@@ -34,6 +36,8 @@ pub const fn switch(name: &'static str, long: &'static str) -> ParamSpec {
         default_display: None,
         optional: false,
         rest: false,
+        passthrough: false,
+        required: false,
         repeatable: false,
         negatable: false,
         global: false,
@@ -75,6 +79,22 @@ pub const fn optional(p: ParamSpec) -> ParamSpec {
 /// `p` marked as the rest positional.
 pub const fn rest(p: ParamSpec) -> ParamSpec {
     ParamSpec { rest: true, ..p }
+}
+
+/// `p` marked as a rest that collects its arguments as they are.
+pub const fn rest_passthrough(p: ParamSpec) -> ParamSpec {
+    ParamSpec {
+        passthrough: true,
+        ..p
+    }
+}
+
+/// `p` marked as a rest that needs at least one argument.
+pub const fn rest_required(p: ParamSpec) -> ParamSpec {
+    ParamSpec {
+        required: true,
+        ..p
+    }
 }
 
 /// `p` marked as a repeatable value flag.

@@ -41,6 +41,11 @@ pub struct ParamSpec {
     /// The variadic positional: takes every remaining positional, zero or more. Must be the last
     /// positional; its type is that of one element.
     pub rest: bool,
+    /// The rest collects the remaining arguments as they are (`#[rest(passthrough)]`), so the
+    /// flags of a wrapped command need no `--`. The values still go through `FromArg`.
+    pub passthrough: bool,
+    /// The rest must collect at least one argument (`#[rest(required)]`).
+    pub required: bool,
     /// A value flag that collects every occurrence (`Vec<T>`): `-x a -x b`.
     pub repeatable: bool,
     /// A switch that also accepts `--no-<long>` (`Option<bool>`, or `bool` with a default).
@@ -160,6 +165,8 @@ mod tests {
             default_display: None,
             optional: false,
             rest: false,
+            passthrough: false,
+            required: false,
             repeatable: false,
             negatable: false,
             global: false,
@@ -176,6 +183,8 @@ mod tests {
             default_display: None,
             optional: false,
             rest: false,
+            passthrough: false,
+            required: false,
             repeatable: false,
             negatable: false,
             global: false,
@@ -200,6 +209,8 @@ mod tests {
         assert!((SPEC.params[0].possible_values)().is_empty());
         assert_eq!(SPEC.params[1].env, Some("DRY_RUN"));
         assert_eq!(SPEC.params[0].env, None);
+        assert!(!SPEC.params[0].passthrough);
+        assert!(!SPEC.params[0].required);
     }
 
     #[test]
