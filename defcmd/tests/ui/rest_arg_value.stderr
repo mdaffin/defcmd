@@ -1,0 +1,5 @@
+error: `passthrough` takes no value
+ --> tests/ui/rest_arg_value.rs:4:16
+  |
+4 | fn copy(#[rest(passthrough = true)] sources: Vec<String>) {
+  |                ^^^^^^^^^^^

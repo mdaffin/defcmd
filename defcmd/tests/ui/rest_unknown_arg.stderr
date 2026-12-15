@@ -1,0 +1,5 @@
+error: `#[rest]` takes only `passthrough` and `required`, not `nope`
+ --> tests/ui/rest_unknown_arg.rs:4:16
+  |
+4 | fn copy(#[rest(nope)] sources: Vec<String>) {
+  |                ^^^^

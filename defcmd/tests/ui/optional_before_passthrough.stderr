@@ -1,0 +1,11 @@
+error: a passthrough rest cannot follow an optional positional
+ --> tests/ui/optional_before_passthrough.rs:6:63
+  |
+6 | fn copy(target: Option<String>, #[rest(passthrough)] sources: Vec<String>) {
+  |                                                               ^^^^^^^^^^^
+
+error: a passthrough rest cannot follow an optional positional
+  --> tests/ui/optional_before_passthrough.rs:11:76
+   |
+11 | fn rename(#[optional] target: Maybe<String>, #[rest(passthrough)] sources: Vec<String>) {
+   |                                                                            ^^^^^^^^^^^

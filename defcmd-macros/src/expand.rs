@@ -13,6 +13,7 @@ use crate::model::{
 /// Rejects parameter combinations that are not supported, so nothing is silently miscompiled.
 fn check_supported(command: &Command) -> syn::Result<()> {
     let mut seen_optional = false;
+    let mut seen_option = false;
     let mut seen_rest = false;
     for p in &command.params {
         if p.parse.is_some() && p.flag && (p.kind == TypeKind::Bool || is_tri_state(p)) {
@@ -54,6 +55,14 @@ fn check_supported(command: &Command) -> syn::Result<()> {
                 "the rest positional must be the last positional",
             ));
         }
+        // Greedy fill would let the first word silently fill the optional while unknown flags
+        // silently skip it, so the trap is rejected here instead.
+        if p.rest && p.passthrough && seen_option {
+            return Err(syn::Error::new_spanned(
+                &p.ty,
+                "a passthrough rest cannot follow an optional positional",
+            ));
+        }
         if is_rest(p) {
             seen_rest = true;
             if p.default.is_some() {
@@ -67,6 +76,7 @@ fn check_supported(command: &Command) -> syn::Result<()> {
         if !p.flag {
             if is_optional(p) {
                 seen_optional = true;
+                seen_option |= p.kind == TypeKind::Option;
             } else if seen_optional && p.kind != TypeKind::Vec {
                 return Err(syn::Error::new_spanned(
                     &p.ty,
@@ -238,6 +248,9 @@ fn param_spec(index: usize, p: &Param) -> TokenStream {
     let ty = value_type(p);
     let optional = is_optional(p);
     let rest = is_rest(p);
+    // Both only mean something on the `#[rest]`-marked positional.
+    let passthrough = p.rest && p.passthrough;
+    let required = p.rest && p.required;
     let repeatable = p.flag && p.kind == TypeKind::Vec;
     let global = p.global;
     let negatable = is_tri_state(p) || (p.flag && p.kind == TypeKind::Bool && p.default.is_some());
@@ -290,6 +303,8 @@ fn param_spec(index: usize, p: &Param) -> TokenStream {
             default_display: #default_display,
             optional: #optional,
             rest: #rest,
+            passthrough: #passthrough,
+            required: #required,
             repeatable: #repeatable,
             negatable: #negatable,
             global: #global,
@@ -523,6 +538,38 @@ mod tests {
         let f: ItemFn = parse_quote! { fn main(a: Option<String>, #[rest] b: Vec<String>) {} };
         assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
         let f: ItemFn = parse_quote! { fn main(a: String, b: Vec<u8>, #[flag] c: bool) {} };
+        assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_passthrough_rest_cannot_follow_an_optional_positional() {
+        let f: ItemFn = parse_quote! {
+            fn main(a: Option<String>, #[rest(passthrough)] b: Vec<String>) {}
+        };
+        assert_eq!(
+            rejected(f),
+            "a passthrough rest cannot follow an optional positional"
+        );
+        // The `#[optional]` alias is the same thing.
+        let f: ItemFn = parse_quote! {
+            fn main(#[optional] a: Maybe<String>, #[rest(passthrough)] b: Vec<String>) {}
+        };
+        assert_eq!(
+            rejected(f),
+            "a passthrough rest cannot follow an optional positional"
+        );
+    }
+
+    #[test]
+    fn a_passthrough_rest_after_required_positionals_is_fine() {
+        // Only the `Option` positional is the trap; the rest works as usual.
+        let f: ItemFn = parse_quote! {
+            fn main(a: String, #[rest(passthrough)] b: Vec<String>) {}
+        };
+        assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
+        let f: ItemFn = parse_quote! {
+            fn main(#[rest(passthrough)] a: Vec<String>) {}
+        };
         assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
     }
 

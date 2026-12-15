@@ -1,0 +1,5 @@
+error: a rest is passthrough only once
+ --> tests/ui/rest_dup_arg.rs:4:29
+  |
+4 | fn copy(#[rest(passthrough, passthrough)] sources: Vec<String>) {
+  |                             ^^^^^^^^^^^
