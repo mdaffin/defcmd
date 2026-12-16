@@ -170,6 +170,7 @@ pub mod __private {
     }
 
     /// No fixed spellings: the `possible_values` of a parameter with `#[parse(..)]`.
+    #[must_use]
     pub fn no_values() -> &'static [&'static str] {
         &[]
     }

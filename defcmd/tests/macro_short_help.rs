@@ -34,7 +34,7 @@ fn run(args: &[&str]) -> (ExitCode, String, String) {
 #[test]
 fn help_lists_the_long_forms_only_when_the_short_ones_are_taken() {
     let (code, out, _) = run(&["app", "--help"]);
-    assert!(code == ExitCode::SUCCESS);
+    assert_eq!(code, ExitCode::SUCCESS);
     assert!(
         out.contains("\n  --help: Display the help message for this command\n"),
         "{out}"
@@ -55,6 +55,6 @@ fn the_user_short_flags_take_their_own_meaning() {
     assert!(code == ExitCode::SUCCESS, "{err}");
     assert_eq!(out, "");
     let (code, _, err) = run(&["app", "-h"]);
-    assert!(code == ExitCode::from(2));
+    assert_eq!(code, ExitCode::from(2));
     assert!(err.contains("flag '-h' is missing its value"), "{err}");
 }
