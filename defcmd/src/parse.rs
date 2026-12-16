@@ -242,6 +242,11 @@ pub(crate) fn parse(
 /// A flag the command line did not give reads its `env` var, if it names one that is set; a
 /// redeclared global flag falls back to the env var of the root flag it redeclares. The command
 /// line wins over the env var, and the env var over `#[default]`.
+///
+/// A passthrough rest (`#[rest(passthrough)]`) collects its first word under the usual rules, so
+/// `--help` before the rest starts still prints help. Once it has collected that word, every
+/// following word goes into it verbatim, as if after `--`: no flag lookup, no child callback, no
+/// `--` handling.
 pub(crate) fn parse_with_globals(
     spec: &'static CommandSpec,
     args: &[OsString],
@@ -261,10 +266,24 @@ pub(crate) fn parse_with_globals(
     let mut pending: Option<UsageError> = None;
     let mut after_double_dash = false;
     let mut seen_positional = false;
+    // The index of the passthrough rest once it has collected its first word; from then on every
+    // word goes into it verbatim, as if after `--`. Explicit rather than reusing
+    // `after_double_dash`, which would conflate "the user typed `--`" with "the rest started".
+    let mut passthrough: Option<usize> = None;
 
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
+        // A started passthrough rest takes every word, whatever it looks like: no flag lookup, no
+        // child callback, no help/version, no `--` handling.
+        if let Some(p) = passthrough {
+            match &mut raw[p] {
+                Raw::Values(values) => values.push(arg.clone()),
+                absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
+            }
+            i += 1;
+            continue;
+        }
         let bytes = arg.as_encoded_bytes();
         if after_double_dash || !bytes.starts_with(b"-") || bytes == b"-" {
             if !after_double_dash
@@ -286,11 +305,17 @@ pub(crate) fn parse_with_globals(
             seen_positional = true;
             match positionals.get(taken) {
                 // The rest positional keeps taking words and is never moved past.
-                Some(&p) if spec.params[p].rest => match &mut raw[p] {
-                    Raw::Values(values) => values.push(arg.clone()),
-                    // Named, not a wildcard: a future `Raw` variant must not be silently swallowed.
-                    absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
-                },
+                Some(&p) if spec.params[p].rest => {
+                    // From this word on, a passthrough rest takes everything verbatim.
+                    if spec.params[p].passthrough {
+                        passthrough = Some(p);
+                    }
+                    match &mut raw[p] {
+                        Raw::Values(values) => values.push(arg.clone()),
+                        // Named, not a wildcard: a future `Raw` variant must not be silently swallowed.
+                        absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
+                    }
+                }
                 Some(&p) => {
                     raw[p] = Raw::Values(vec![arg.clone()]);
                     taken += 1;
@@ -531,7 +556,9 @@ impl Parsed {
 mod tests {
     use super::*;
     use crate::spec::ParamSpec;
-    use crate::test_util::{flag, optional, positional, rest, switch, with_short};
+    use crate::test_util::{
+        flag, optional, positional, rest, rest_passthrough, switch, with_short,
+    };
     use std::os::unix::ffi::OsStringExt;
 
     // from, to (positionals), force and dry_run (switches).
@@ -801,6 +828,143 @@ mod tests {
         let e = rest_parsed(&["d", "1", "x"]).get_all::<u8>(1).unwrap_err();
         assert!(
             e.to_string().starts_with("invalid value 'x' for 'files': "),
+            "{e}"
+        );
+    }
+
+    // branch (required positional), args (passthrough rest), verbose (switch), name (value flag).
+    static PT_PARAMS: [ParamSpec; 4] = [
+        positional("branch"),
+        rest_passthrough(positional("args")),
+        switch("verbose", "verbose"),
+        flag("name", "name"),
+    ];
+    static PASSTHROUGH: CommandSpec = CommandSpec {
+        path: &["run-in"],
+        aliases: &[],
+        doc: "",
+        params: &PT_PARAMS,
+        version: Some("1.0.0"),
+    };
+
+    fn pt(a: &[&str]) -> Result<Outcome, UsageError> {
+        parse(&PASSTHROUGH, &args(a), &no_child)
+    }
+
+    fn pt_parsed(a: &[&str]) -> Parsed {
+        match pt(a).unwrap() {
+            Outcome::Run(p) => p,
+            other => panic!("expected Run, got {other:?}"),
+        }
+    }
+
+    fn pt_err(a: &[&str]) -> String {
+        pt(a).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn the_words_after_the_first_rest_word_go_into_the_rest_verbatim() {
+        let p = pt_parsed(&["feat", "git", "log", "--oneline", "-5"]);
+        assert_eq!(values(&p.raw[0]), ["feat"]);
+        assert_eq!(values(&p.raw[1]), ["git", "log", "--oneline", "-5"]);
+        // A rest that never collected a word is absent, and the earlier positional stays required.
+        let p = pt_parsed(&["feat"]);
+        assert_eq!(p.raw[1], Raw::Absent);
+        assert_eq!(pt_err(&[]), "missing required argument 'branch'");
+    }
+
+    #[test]
+    fn a_later_double_dash_goes_into_the_rest() {
+        let p = pt_parsed(&["feat", "a", "--", "b", "-c"]);
+        assert_eq!(values(&p.raw[1]), ["a", "--", "b", "-c"]);
+    }
+
+    #[test]
+    fn help_and_version_before_the_rest_start_are_not_rest_words() {
+        for a in [
+            &["--help"][..],
+            &["-h"][..],
+            &["feat", "--help"][..],
+            &["feat", "-h"][..],
+        ] {
+            assert!(matches!(pt(a), Ok(Outcome::Help)), "{a:?}");
+        }
+        for a in [&["--version"][..], &["-V"][..], &["feat", "--version"][..]] {
+            assert!(matches!(pt(a), Ok(Outcome::Version)), "{a:?}");
+        }
+        // Help still beats a pending usage error found before the rest starts.
+        assert!(matches!(pt(&["--nope", "feat", "-h"]), Ok(Outcome::Help)));
+    }
+
+    #[test]
+    fn help_and_version_after_the_rest_start_are_rest_words() {
+        let p = pt_parsed(&["feat", "git", "--help"]);
+        assert_eq!(values(&p.raw[1]), ["git", "--help"]);
+        let p = pt_parsed(&["feat", "git", "-V"]);
+        assert_eq!(values(&p.raw[1]), ["git", "-V"]);
+    }
+
+    #[test]
+    fn own_flags_before_the_rest_start_apply_normally() {
+        let p = pt_parsed(&["--verbose", "feat", "git"]);
+        assert_eq!(values(&p.raw[2]), ["true"]);
+        assert_eq!(values(&p.raw[1]), ["git"]);
+        let p = pt_parsed(&["feat", "--verbose"]);
+        assert_eq!(values(&p.raw[2]), ["true"]);
+        assert_eq!(p.raw[1], Raw::Absent);
+    }
+
+    #[test]
+    fn unknown_flags_before_the_rest_start_are_usage_errors() {
+        assert_eq!(pt_err(&["feat", "--nope"]), "unknown flag '--nope'");
+        assert_eq!(pt_err(&["feat", "-x"]), "unknown flag '-x'");
+        // A pending error found before the rest starts is still reported at the end.
+        assert_eq!(pt_err(&["--nope", "feat", "git"]), "unknown flag '--nope'");
+    }
+
+    #[test]
+    fn double_dash_before_the_rest_start_is_the_separator() {
+        let p = pt_parsed(&["--", "feat", "git", "-x"]);
+        assert_eq!(values(&p.raw[0]), ["feat"]);
+        assert_eq!(values(&p.raw[1]), ["git", "-x"]);
+    }
+
+    #[test]
+    fn a_value_flag_consumes_its_value_even_if_it_looks_like_a_rest_word() {
+        let p = pt_parsed(&["feat", "--name", "git"]);
+        assert_eq!(values(&p.raw[3]), ["git"]);
+        assert_eq!(p.raw[1], Raw::Absent);
+    }
+
+    #[test]
+    fn a_lone_dash_can_start_the_rest() {
+        let p = pt_parsed(&["feat", "-", "x"]);
+        assert_eq!(values(&p.raw[1]), ["-", "x"]);
+    }
+
+    #[test]
+    fn the_child_callback_still_wins_over_the_rest() {
+        let child = |w: &OsStr| (w == "list").then_some(3);
+        let out = parse(&PASSTHROUGH, &args(&["list", "-x"]), &child).unwrap();
+        match out {
+            Outcome::Sub { index, rest } => {
+                assert_eq!(index, 3);
+                assert_eq!(rest, args(&["-x"]));
+            }
+            other => panic!("expected Sub, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn conversion_still_applies_to_the_verbatim_words() {
+        let p = pt_parsed(&["feat", "1", "2"]);
+        assert_eq!(p.get_all::<u8>(1).unwrap(), [1, 2]);
+        // `-5` is verbatim because the rest started, but FromArg still rejects it.
+        let e = pt_parsed(&["feat", "1", "-5"])
+            .get_all::<u8>(1)
+            .unwrap_err();
+        assert!(
+            e.to_string().starts_with("invalid value '-5' for 'args': "),
             "{e}"
         );
     }

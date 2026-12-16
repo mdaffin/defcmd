@@ -42,7 +42,8 @@ pub struct ParamSpec {
     /// positional; its type is that of one element.
     pub rest: bool,
     /// The rest collects the remaining arguments as they are (`#[rest(passthrough)]`), so the
-    /// flags of a wrapped command need no `--`. The values still go through `FromArg`.
+    /// flags of a wrapped command need no `--`: the first rest word is parsed as usual, and every
+    /// word after it goes into the rest verbatim. The values still go through `FromArg`.
     pub passthrough: bool,
     /// The rest must collect at least one argument (`#[rest(required)]`).
     pub required: bool,
