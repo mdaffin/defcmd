@@ -63,4 +63,4 @@ doc_lazy_continuation = "allow"
 too_many_arguments = "allow"
 
 [dev-dependencies]
-trybuild = "1.0.122"
+trybuild = "1.0.119"
