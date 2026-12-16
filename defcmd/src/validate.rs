@@ -1,6 +1,8 @@
 //! Validation of the command tree: clashes between different commands, which
 //! only show up at run time because the registry is built at link time.
 
+use std::fmt::Write;
+
 use crate::spec::{ParamSpec, Registration};
 
 /// `command 'a b'` or `the root command`.
@@ -209,7 +211,10 @@ fn global_problems(regs: &[&Registration]) -> Vec<String> {
 pub(crate) fn check_registrations(regs: &[&Registration]) {
     let problems = problems(regs);
     if !problems.is_empty() {
-        let list: String = problems.iter().map(|p| format!("\n  - {p}")).collect();
+        let mut list = String::new();
+        for p in &problems {
+            let _ = write!(list, "\n  - {p}");
+        }
         panic!("invalid command tree:{list}");
     }
 }

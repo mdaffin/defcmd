@@ -78,7 +78,7 @@ fn the_tree_is_valid() {
 #[test]
 fn the_root_gets_its_global_flags() {
     let (code, ..) = run(&["app", "-v", "--jobs", "4", "--tag", "a", "--local"]);
-    assert!(code == ExitCode::SUCCESS);
+    assert_eq!(code, ExitCode::SUCCESS);
     assert!(was_seen("root true Some(4) [\"a\"] true"));
 }
 
@@ -98,7 +98,7 @@ fn a_command_gets_the_global_flag_from_either_side_of_its_name() {
 #[test]
 fn a_repeatable_global_flag_collects_values_from_both_levels() {
     let (code, ..) = run(&["app", "--tag", "x", "list", "joined", "--tag", "y"]);
-    assert!(code == ExitCode::SUCCESS);
+    assert_eq!(code, ExitCode::SUCCESS);
     assert!(was_seen("list joined false [\"x\", \"y\"]"));
 }
 
@@ -112,7 +112,7 @@ fn a_command_that_does_not_declare_a_global_flag_still_accepts_it() {
 #[test]
 fn a_root_flag_that_is_not_global_cannot_come_before_a_command() {
     let (code, _, err) = run(&["app", "--local", "list", "refused"]);
-    assert!(code == ExitCode::from(2));
+    assert_eq!(code, ExitCode::from(2));
     assert!(
         err.starts_with("Error: flag '--local' has no effect before the subcommand 'list'\n"),
         "{err}"
@@ -131,7 +131,7 @@ fn a_global_flag_is_not_an_unknown_flag_of_the_command() {
 #[test]
 fn a_commands_help_lists_the_globals_it_declares_and_those_it_only_accepts() {
     let (code, out, _) = run(&["app", "plain", "--help"]);
-    assert!(code == ExitCode::SUCCESS);
+    assert_eq!(code, ExitCode::SUCCESS);
     assert!(
         out.contains("Usage:\n  > app plain {flags} <name>\n"),
         "{out}"

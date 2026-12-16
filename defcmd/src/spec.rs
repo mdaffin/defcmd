@@ -66,6 +66,7 @@ impl ParamSpec {
     }
 
     /// The name used in error messages: `--long` for flags, the bare name for positionals.
+    #[must_use]
     pub fn display_name(&self) -> String {
         match self.long {
             Some(long) => format!("--{long}"),

@@ -36,15 +36,22 @@ impl std::error::Error for ArgError {}
 /// A type that can be parsed from a single command-line argument.
 pub trait FromArg: Sized {
     /// Parses one argument.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the argument cannot be parsed; the message explains why and is
+    /// shown to the user.
     fn from_arg(arg: &OsStr) -> Result<Self, ArgError>;
 
     /// The accepted spellings, for help and error messages. Empty means "any".
+    #[must_use]
     fn possible_values() -> &'static [&'static str] {
         &[]
     }
 
     /// The type as shown in help (`<int>`, `<path>`). The default is the last path segment of
     /// the Rust type, lower-cased.
+    #[must_use]
     fn type_name() -> String {
         default_type_name::<Self>()
     }
@@ -57,6 +64,7 @@ pub trait FromArg: Sized {
 
 /// The lower-cased last path segment of `T`, or `value` for a type that is not a plain path
 /// (a tuple, a slice, a reference). This is the default `FromArg::type_name`.
+#[must_use]
 pub fn default_type_name<T>() -> String {
     let full = std::any::type_name::<T>();
     // Drop generic arguments first, so `a::Vec<b::T>` gives `vec`, not `t>`.
@@ -273,6 +281,8 @@ fn parse_duration(text: &str) -> Option<Duration> {
     };
     // More than 18 fractional digits is far below a nanosecond for every unit; drop them.
     let fraction = &fraction[..fraction.len().min(18)];
+    // `fraction` is capped at 18 digits above, so the length cast cannot truncate.
+    #[allow(clippy::cast_possible_truncation)]
     let fraction_ns = if fraction.is_empty() {
         0
     } else {

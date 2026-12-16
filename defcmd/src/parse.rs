@@ -288,7 +288,8 @@ pub(crate) fn parse_with_globals(
                 // The rest positional keeps taking words and is never moved past.
                 Some(&p) if spec.params[p].rest => match &mut raw[p] {
                     Raw::Values(values) => values.push(arg.clone()),
-                    absent => *absent = Raw::Values(vec![arg.clone()]),
+                    // Named, not a wildcard: a future `Raw` variant must not be silently swallowed.
+                    absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
                 },
                 Some(&p) => {
                     raw[p] = Raw::Values(vec![arg.clone()]);
@@ -424,11 +425,20 @@ pub(crate) fn parse_with_globals(
 impl Parsed {
     /// The converted value of parameter `index`, or `None` if it was not given. If it was given
     /// more than once, the last value is used.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the parameter if it was given but its value cannot be parsed
+    /// into `T`.
     pub fn get_opt<T: FromArg>(&self, index: usize) -> Result<Option<T>, UsageError> {
         self.get_opt_with(index, T::from_arg)
     }
 
     /// Like [`Parsed::get_opt`], converting with `parse` instead of `FromArg` (`#[parse(..)]`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the parameter if it was given but `parse` rejects its value.
     pub fn get_opt_with<T>(
         &self,
         index: usize,
@@ -445,11 +455,19 @@ impl Parsed {
 
     /// Every value of parameter `index`, converted, in the order given; empty if there were none.
     /// For the rest positional.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the parameter if any of its values cannot be parsed into `T`.
     pub fn get_all<T: FromArg>(&self, index: usize) -> Result<Vec<T>, UsageError> {
         self.get_all_with(index, T::from_arg)
     }
 
     /// Like [`Parsed::get_all`], converting with `parse` instead of `FromArg`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming the parameter if any of its values are rejected by `parse`.
     pub fn get_all_with<T>(
         &self,
         index: usize,
@@ -481,11 +499,20 @@ impl Parsed {
     }
 
     /// Like [`Parsed::get_opt`], but a missing value is a usage error.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the argument was not given, or if its value cannot be parsed
+    /// into `T`.
     pub fn get<T: FromArg>(&self, index: usize) -> Result<T, UsageError> {
         self.get_with(index, T::from_arg)
     }
 
     /// Like [`Parsed::get`], converting with `parse` instead of `FromArg`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the argument was not given, or if its value is rejected by `parse`.
     pub fn get_with<T>(
         &self,
         index: usize,

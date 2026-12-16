@@ -1,5 +1,7 @@
 //! Rendering of help text. Plain text, no colour.
 
+use std::fmt::Write;
+
 use crate::spec::{CommandSpec, ParamKind, ParamSpec};
 
 /// The program name followed by the command path, e.g. `app conf get`.
@@ -23,11 +25,11 @@ pub fn render_usage(spec: &CommandSpec, program: &str, inherited: &[&ParamSpec])
         .filter(|p| p.kind == ParamKind::Positional)
     {
         if p.rest {
-            line.push_str(&format!(" ...({})", p.name));
+            let _ = write!(line, " ...({})", p.name);
         } else if p.optional {
-            line.push_str(&format!(" ({})", p.name));
+            let _ = write!(line, " ({})", p.name);
         } else {
-            line.push_str(&format!(" <{}>", p.name));
+            let _ = write!(line, " <{}>", p.name);
         }
     }
     line
@@ -49,14 +51,14 @@ fn entry(head: String, doc: &str) -> String {
 fn flag_entry(p: &ParamSpec) -> String {
     let mut head = String::new();
     if let Some(short) = p.short {
-        head.push_str(&format!("-{short}, "));
+        let _ = write!(head, "-{short}, ");
     }
     head.push_str(&p.display_name());
     if p.negatable {
-        head.push_str(&format!(", --no-{}", p.long.unwrap_or(p.name)));
+        let _ = write!(head, ", --no-{}", p.long.unwrap_or(p.name));
     }
     if p.kind == ParamKind::Flag {
-        head.push_str(&format!(" <{}>", (p.type_name)()));
+        let _ = write!(head, " <{}>", (p.type_name)());
     }
     let mut note: Vec<String> = Vec::new();
     if p.repeatable {
@@ -98,7 +100,7 @@ fn parameter_entry(p: &ParamSpec) -> String {
 fn subcommand_entry(spec: &CommandSpec, program: &str) -> String {
     let mut head = command_line(spec, program);
     for alias in spec.aliases {
-        head.push_str(&format!(", {alias}"));
+        let _ = write!(head, ", {alias}");
     }
     match spec.doc.lines().next() {
         Some(first) if !first.is_empty() => format!("  {head} - {first}"),
