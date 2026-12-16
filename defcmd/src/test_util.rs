@@ -91,9 +91,11 @@ pub const fn rest_passthrough(p: ParamSpec) -> ParamSpec {
     }
 }
 
-/// `p` marked as a rest that needs at least one argument.
+/// `p` marked as a rest that needs at least one argument. The macro never emits `required`
+/// without `rest`, so this sets both.
 pub const fn rest_required(p: ParamSpec) -> ParamSpec {
     ParamSpec {
+        rest: true,
         required: true,
         ..p
     }

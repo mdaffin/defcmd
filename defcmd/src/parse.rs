@@ -420,6 +420,17 @@ pub(crate) fn parse_with_globals(
             spec.params[p].name
         )));
     }
+    // A required rest (`#[rest(required)]`) needs at least one argument. It is the last
+    // positional, so a missing one before it is reported above, and a `--help` on the command
+    // line has already returned.
+    for (i, p) in spec.params.iter().enumerate() {
+        if p.rest && p.required && matches!(raw[i], Raw::Absent) {
+            return Err(UsageError::new(format!(
+                "missing required argument '{}'",
+                p.name
+            )));
+        }
+    }
     // A global flag the command declares gets the value given anywhere on the way here.
     for (i, p) in spec.params.iter().enumerate().filter(|(_, p)| p.global) {
         if let Some(g) = globals.iter().position(|g| p.redeclares(g)) {
@@ -557,7 +568,7 @@ mod tests {
     use super::*;
     use crate::spec::ParamSpec;
     use crate::test_util::{
-        flag, optional, positional, rest, rest_passthrough, switch, with_short,
+        flag, optional, positional, rest, rest_passthrough, rest_required, switch, with_short,
     };
     use std::os::unix::ffi::OsStringExt;
 
@@ -830,6 +841,39 @@ mod tests {
             e.to_string().starts_with("invalid value 'x' for 'files': "),
             "{e}"
         );
+    }
+
+    // args (required rest).
+    static NEED_PARAMS: [ParamSpec; 1] = [rest_required(positional("args"))];
+    static NEED: CommandSpec = CommandSpec {
+        path: &["need"],
+        aliases: &[],
+        doc: "",
+        params: &NEED_PARAMS,
+        version: None,
+    };
+
+    #[test]
+    fn a_required_rest_needs_at_least_one_word() {
+        assert_eq!(
+            run(&NEED, &[]).unwrap_err().to_string(),
+            "missing required argument 'args'"
+        );
+        // The separator alone does not provide a value.
+        assert_eq!(
+            run(&NEED, &["--"]).unwrap_err().to_string(),
+            "missing required argument 'args'"
+        );
+        let p = match run(&NEED, &["x", "y"]) {
+            Ok(Outcome::Run(p)) => p,
+            other => panic!("expected Run, got {other:?}"),
+        };
+        assert_eq!(values(&p.raw[0]), ["x", "y"]);
+    }
+
+    #[test]
+    fn help_beats_a_missing_required_rest() {
+        assert!(matches!(run(&NEED, &["--help"]), Ok(Outcome::Help)));
     }
 
     // branch (required positional), args (passthrough rest), verbose (switch), name (value flag).

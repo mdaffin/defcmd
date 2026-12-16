@@ -33,6 +33,7 @@
 //! | `#[default(expr)] x: T` | optional positional with a default |
 //! | `x: Vec<T>` or `#[rest] x: Vec<T>` | variadic positionals, last |
 //! | `#[rest(passthrough)] x: Vec<T>` | rest; words after the first are verbatim, no `--` |
+//! | `#[rest(required)] x: Vec<T>` | rest; needs at least one argument |
 //! | `#[flag] x: bool` | switch |
 //! | `#[flag] x: Option<T>` | value flag |
 //! | `#[flag] #[default(expr)] x: T` | value flag with a default |
@@ -46,7 +47,8 @@
 //! `bool`, `char`, `Duration` and the `std::net` addresses. `#[derive(FromArg)]` handles
 //! fieldless enums, and `#[parse(from_str)]` or `#[parse(path::to::fn)]` handle foreign types.
 //! A `#[rest(passthrough)]` rest parses its first word as usual, then takes every following word
-//! verbatim, as if after `--`, so the flags of a wrapped command need no `--`.
+//! verbatim, as if after `--`, so the flags of a wrapped command need no `--`. A `#[rest(required)]`
+//! rest needs at least one argument; running with none is a usage error.
 //!
 //! # Global flags
 //!
