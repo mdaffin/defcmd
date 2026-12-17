@@ -89,6 +89,8 @@ Every parameter is a positional unless it has `#[flag]`. All flags are optional.
 A `#[rest(passthrough)]` rest parses its first word as usual — `--help` and `--version` still
 work, and the command's own flags still apply. Once it has collected that word, every following
 word goes into it verbatim, as if after `--`, so the flags of a wrapped command need no `--`.
+A first word that names one of the command's subcommands still goes to the subcommand, not to
+the rest.
 
 A `#[rest(required)]` rest needs at least one argument; running with none is a usage error:
 `missing required argument '<name>'`.
