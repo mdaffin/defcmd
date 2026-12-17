@@ -76,6 +76,7 @@ Every parameter is a positional unless it has `#[flag]`. All flags are optional.
 | `#[default(expr)] x: T`            | optional positional with a default                                 |
 | `x: Vec<T>` or `#[rest] x: Vec<T>` | variadic positionals, last                                         |
 | `#[rest(passthrough)] x: Vec<T>`   | rest; words after the first go in verbatim, no `--` needed         |
+| `#[rest(required)] x: Vec<T>`      | rest; needs at least one argument                                  |
 | `#[flag] x: bool`                  | switch                                                             |
 | `#[flag] x: Option<T>`             | value flag                                                         |
 | `#[flag] #[default(expr)] x: T`    | value flag with a default                                          |
@@ -88,6 +89,9 @@ Every parameter is a positional unless it has `#[flag]`. All flags are optional.
 A `#[rest(passthrough)]` rest parses its first word as usual — `--help` and `--version` still
 work, and the command's own flags still apply. Once it has collected that word, every following
 word goes into it verbatim, as if after `--`, so the flags of a wrapped command need no `--`.
+
+A `#[rest(required)]` rest needs at least one argument; running with none is a usage error:
+`missing required argument '<name>'`.
 
 ```rust
 use defcmd::command;

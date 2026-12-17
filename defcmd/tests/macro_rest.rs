@@ -100,6 +100,18 @@ fn the_commands_still_parse_and_run() {
 }
 
 #[test]
+fn a_required_rest_needs_at_least_one_argument() {
+    let (code, out, err) = run(&["app", "need"]);
+    assert_eq!(code, ExitCode::from(2));
+    assert_eq!(out, "");
+    assert!(
+        err.starts_with("Error: missing required argument 'args'\n"),
+        "{err}"
+    );
+    assert_eq!(ran(), Vec::<String>::new());
+}
+
+#[test]
 fn a_wrapped_command_needs_no_double_dash() {
     let (code, _out, err) = run(&["app", "run-in", "feat", "git", "log", "--oneline", "-5"]);
     assert_eq!(code, ExitCode::SUCCESS, "{err}");

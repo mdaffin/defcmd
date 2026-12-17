@@ -24,7 +24,9 @@ pub fn render_usage(spec: &CommandSpec, program: &str, inherited: &[&ParamSpec])
         .iter()
         .filter(|p| p.kind == ParamKind::Positional)
     {
-        if p.rest {
+        if p.rest && p.required {
+            let _ = write!(line, " ...<{}>", p.name);
+        } else if p.rest {
             let _ = write!(line, " ...({})", p.name);
         } else if p.optional {
             let _ = write!(line, " ({})", p.name);
@@ -78,10 +80,16 @@ fn flag_entry(p: &ParamSpec) -> String {
 }
 
 /// `from <path>: Source file.`; an optional one ends in `(optional)` or `(optional, default: '.')`.
-/// Without a doc the note follows the head directly.
+/// A required rest puts its name in angle brackets: `...<files> <string>`. Without a doc the note
+/// follows the head directly.
 fn parameter_entry(p: &ParamSpec) -> String {
     let dots = if p.rest { "..." } else { "" };
-    let head = format!("{dots}{} <{}>", p.name, (p.type_name)());
+    let name = if p.rest && p.required {
+        format!("<{}>", p.name)
+    } else {
+        p.name.to_string()
+    };
+    let head = format!("{dots}{name} <{}>", (p.type_name)());
     if !p.optional {
         return entry(head, p.doc);
     }
@@ -207,8 +215,8 @@ mod tests {
     use super::*;
     use crate::spec::ParamSpec;
     use crate::test_util::{
-        documented, flag, negatable, optional, positional, repeatable, rest, switch, with_env,
-        with_short,
+        documented, flag, negatable, optional, positional, repeatable, rest, rest_required, switch,
+        with_env, with_short,
     };
     use crate::value::FromArg;
 
@@ -317,6 +325,34 @@ Parameters:
   ...files <string>: Files to remove.
 ";
         assert_eq!(render_help(&RM, "app", &[], &[]), expected);
+    }
+
+    static NEED_PARAMS: [ParamSpec; 1] = [documented(
+        rest_required(positional("files")),
+        "Files to remove.",
+    )];
+    static NEED: CommandSpec = CommandSpec {
+        path: &["need"],
+        aliases: &[],
+        doc: "",
+        params: &NEED_PARAMS,
+        version: None,
+    };
+
+    #[test]
+    fn a_required_rest_is_shown_in_angle_brackets() {
+        assert_eq!(render_usage(&NEED, "app", &[]), "app need ...<files>");
+        let expected = "\
+Usage:
+  > app need ...<files>
+
+Flags:
+  -h, --help: Display the help message for this command
+
+Parameters:
+  ...<files> <string>: Files to remove.
+";
+        assert_eq!(render_help(&NEED, "app", &[], &[]), expected);
     }
 
     // `--verbose` is a global flag of the root that `COPY` does not declare itself.
