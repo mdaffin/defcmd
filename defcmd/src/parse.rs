@@ -228,6 +228,43 @@ pub(crate) fn parse(
     parse_with_globals(spec, args, child, &[], &mut [])
 }
 
+fn collect(slot: &mut Raw, arg: &OsString) {
+    match slot {
+        Raw::Values(values) => values.push(arg.clone()),
+        // Named, not a wildcard: a future `Raw` variant must not be silently swallowed.
+        absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
+    }
+}
+
+/// Give `arg` to the next positional; the index reports a passthrough rest that just started.
+fn fill_positional(
+    spec: &CommandSpec,
+    positionals: &[usize],
+    taken: &mut usize,
+    raw: &mut [Raw],
+    pending: &mut Option<UsageError>,
+    arg: &OsString,
+) -> Option<usize> {
+    match positionals.get(*taken) {
+        // The rest positional keeps taking words and is never moved past.
+        Some(&p) if spec.params[p].rest => {
+            collect(&mut raw[p], arg);
+            spec.params[p].passthrough.then_some(p)
+        }
+        Some(&p) => {
+            raw[p] = Raw::Values(vec![arg.clone()]);
+            *taken += 1;
+            None
+        }
+        None => {
+            pending.get_or_insert_with(|| {
+                UsageError::new(format!("unexpected argument '{}'", arg.to_string_lossy()))
+            });
+            None
+        }
+    }
+}
+
 /// Parse `args` (without the command word itself) against `spec`.
 ///
 /// `child` is asked about the first positional word only, before any `--`.
@@ -277,10 +314,7 @@ pub(crate) fn parse_with_globals(
         // A started passthrough rest takes every word, whatever it looks like: no flag lookup, no
         // child callback, no help/version, no `--` handling.
         if let Some(p) = passthrough {
-            match &mut raw[p] {
-                Raw::Values(values) => values.push(arg.clone()),
-                absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
-            }
+            collect(&mut raw[p], arg);
             i += 1;
             continue;
         }
@@ -303,28 +337,10 @@ pub(crate) fn parse_with_globals(
                 };
             }
             seen_positional = true;
-            match positionals.get(taken) {
-                // The rest positional keeps taking words and is never moved past.
-                Some(&p) if spec.params[p].rest => {
-                    // From this word on, a passthrough rest takes everything verbatim.
-                    if spec.params[p].passthrough {
-                        passthrough = Some(p);
-                    }
-                    match &mut raw[p] {
-                        Raw::Values(values) => values.push(arg.clone()),
-                        // Named, not a wildcard: a future `Raw` variant must not be silently swallowed.
-                        absent @ Raw::Absent => *absent = Raw::Values(vec![arg.clone()]),
-                    }
-                }
-                Some(&p) => {
-                    raw[p] = Raw::Values(vec![arg.clone()]);
-                    taken += 1;
-                }
-                None => {
-                    pending.get_or_insert_with(|| {
-                        UsageError::new(format!("unexpected argument '{}'", arg.to_string_lossy()))
-                    });
-                }
+            if let Some(p) =
+                fill_positional(spec, &positionals, &mut taken, &mut raw, &mut pending, arg)
+            {
+                passthrough = Some(p);
             }
         } else if bytes == b"--" {
             after_double_dash = true;
