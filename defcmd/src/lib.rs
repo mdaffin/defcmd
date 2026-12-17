@@ -47,8 +47,9 @@
 //! `bool`, `char`, `Duration` and the `std::net` addresses. `#[derive(FromArg)]` handles
 //! fieldless enums, and `#[parse(from_str)]` or `#[parse(path::to::fn)]` handle foreign types.
 //! A `#[rest(passthrough)]` rest parses its first word as usual, then takes every following word
-//! verbatim, as if after `--`, so the flags of a wrapped command need no `--`. A `#[rest(required)]`
-//! rest needs at least one argument; running with none is a usage error.
+//! verbatim, as if after `--`, so the flags of a wrapped command need no `--`. A first word that
+//! names one of the command's subcommands still goes to the subcommand, not to the rest. A
+//! `#[rest(required)]` rest needs at least one argument; running with none is a usage error.
 //!
 //! # Global flags
 //!
