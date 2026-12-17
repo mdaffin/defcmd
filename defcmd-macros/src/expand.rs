@@ -12,8 +12,8 @@ use crate::model::{
 
 /// Rejects parameter combinations that are not supported, so nothing is silently miscompiled.
 fn check_supported(command: &Command) -> syn::Result<()> {
-    let mut seen_optional = false;
-    let mut seen_option = false;
+    let mut seen_optional_positional = false;
+    let mut seen_option_positional = false;
     let mut seen_rest = false;
     for p in &command.params {
         if p.parse.is_some() && p.flag && (p.kind == TypeKind::Bool || is_tri_state(p)) {
@@ -55,9 +55,8 @@ fn check_supported(command: &Command) -> syn::Result<()> {
                 "the rest positional must be the last positional",
             ));
         }
-        // Greedy fill would let the first word silently fill the optional while unknown flags
-        // silently skip it, so the trap is rejected here instead.
-        if p.rest && p.passthrough && seen_option {
+        // Only an `Option<T>` positional is the trap; a `#[default]` one is fine.
+        if p.rest && p.passthrough && seen_option_positional {
             return Err(syn::Error::new_spanned(
                 &p.ty,
                 "a passthrough rest cannot follow an optional positional",
@@ -75,9 +74,9 @@ fn check_supported(command: &Command) -> syn::Result<()> {
         }
         if !p.flag {
             if is_optional(p) {
-                seen_optional = true;
-                seen_option |= p.kind == TypeKind::Option;
-            } else if seen_optional && p.kind != TypeKind::Vec {
+                seen_optional_positional = true;
+                seen_option_positional |= p.kind == TypeKind::Option;
+            } else if seen_optional_positional && p.kind != TypeKind::Vec {
                 return Err(syn::Error::new_spanned(
                     &p.ty,
                     "a required positional cannot follow an optional one",
@@ -569,6 +568,14 @@ mod tests {
         assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
         let f: ItemFn = parse_quote! {
             fn main(#[rest(passthrough)] a: Vec<String>) {}
+        };
+        assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_default_positional_may_precede_a_passthrough_rest() {
+        let f: ItemFn = parse_quote! {
+            fn main(#[default(".")] a: String, #[rest(passthrough)] b: Vec<String>) {}
         };
         assert!(check_supported(&Command::from_fn(&f).unwrap()).is_ok());
     }
