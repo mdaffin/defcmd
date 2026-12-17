@@ -81,9 +81,11 @@ pub const fn rest(p: ParamSpec) -> ParamSpec {
     ParamSpec { rest: true, ..p }
 }
 
-/// `p` marked as a rest that collects its arguments as they are.
+/// `p` marked as a rest that collects its arguments as they are. The macro never emits
+/// `passthrough` without `rest`, so this sets both.
 pub const fn rest_passthrough(p: ParamSpec) -> ParamSpec {
     ParamSpec {
+        rest: true,
         passthrough: true,
         ..p
     }
