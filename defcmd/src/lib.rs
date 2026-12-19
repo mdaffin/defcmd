@@ -99,6 +99,10 @@
 //! the exit code is 1, exactly like any `Result` from `fn main`. A usage error prints an
 //! `Error:` line and a `help:` line to stderr and exits 2. `--help` and `--version` exit 0.
 //!
+//! The optional `color-eyre` feature makes the generated `main` install color-eyre's handler
+//! (and panic hook) once, so eyre-based errors are reported with color-eyre without the program
+//! calling `color_eyre::install()` itself.
+//!
 //! # Testing
 //!
 //! [`try_run`] and [`try_run_with`] run the registered commands from an explicit argument list
@@ -192,6 +196,7 @@ pub mod __private {
 
     /// The body of the generated `fn main`. `bin_name` is `option_env!("CARGO_BIN_NAME")` of the
     /// user's crate. The result is returned, so `main`'s `Termination` reports a command's error.
+    /// With the `color-eyre` feature, color-eyre's handler (and panic hook) is installed first.
     pub fn main(bin_name: Option<&'static str>) -> Result<std::process::ExitCode, CommandError> {
         crate::run::main_with_bin_name(bin_name)
     }

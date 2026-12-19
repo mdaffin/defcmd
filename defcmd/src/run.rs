@@ -132,6 +132,10 @@ pub(crate) fn apply_bin_name(mut args: Vec<OsString>, bin_name: Option<&str>) ->
 /// What the generated `fn main` calls. The result is returned, so `main`'s `Termination` reports
 /// a command's error with its `Debug` and exit 1.
 pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> Result<ExitCode, CommandError> {
+    // The `color-eyre` feature's whole job: the handler also covers panics, because `install`
+    // sets the panic hook. A second `install` (the program's own) just fails and is ignored.
+    #[cfg(feature = "color-eyre")]
+    let _ = color_eyre::install();
     let args = apply_bin_name(std::env::args_os().collect(), bin_name);
     let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
     run_registrations(
