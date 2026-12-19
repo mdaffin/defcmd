@@ -133,8 +133,13 @@ pub(crate) fn apply_bin_name(mut args: Vec<OsString>, bin_name: Option<&str>) ->
 pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> Result<ExitCode, CommandError> {
     // The `color-eyre` feature's whole job: the handler also covers panics, because `install`
     // sets the panic hook. A second `install` (the program's own) just fails and is ignored.
+    // The Location and RUST_BACKTRACE hint sections are end-user noise; RUST_BACKTRACE=1 still
+    // shows a real backtrace.
     #[cfg(feature = "color-eyre")]
-    let _ = color_eyre::install();
+    let _ = color_eyre::config::HookBuilder::new()
+        .display_location_section(false)
+        .display_env_section(false)
+        .install();
     let args = apply_bin_name(std::env::args_os().collect(), bin_name);
     let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
     run_registrations(
