@@ -101,7 +101,8 @@
 //!
 //! The optional `color-eyre` feature makes the generated `main` install color-eyre's handler
 //! (and panic hook) once, so eyre-based errors are reported with color-eyre without the program
-//! calling `color_eyre::install()` itself.
+//! calling `color_eyre::install()` itself. The `Location:` and backtrace-hint sections are
+//! suppressed; `RUST_BACKTRACE=1` still shows a backtrace.
 //!
 //! # Testing
 //!
