@@ -1,14 +1,56 @@
 //! What a command may return: `()`, `ExitCode`, and `Result` of either.
 
-use std::fmt::Display;
-use std::io::Write;
+use std::fmt::{self, Debug};
 use std::process::ExitCode;
 
-/// A command's return value, turned into an exit code. Anything that needs reporting (an `Err`)
-/// is written to `err`.
+use crate::parse::UsageError;
+
+/// A command's error, erased: defcmd neither interprets nor prints it. The generated `fn main`
+/// returns it, so its `Debug` reaches `Termination` (or a test harness) unchanged: `anyhow`
+/// shows its chain, `color-eyre` runs its hook, whatever the error's own `Debug` does.
+pub struct CommandError {
+    inner: Box<dyn Debug>,
+}
+
+impl CommandError {
+    /// Wraps a command error; `Debug` is forwarded to the original.
+    pub(crate) fn new<E: Debug + 'static>(e: E) -> Self {
+        CommandError { inner: Box::new(e) }
+    }
+}
+
+impl Debug for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.inner.fmt(f)
+    }
+}
+
+/// What generated glue returns: a usage error found while converting values, or the command's
+/// own error on its way to `main`.
+pub enum GlueError {
+    /// A usage error: defcmd prints it and exits 2.
+    Usage(UsageError),
+    /// The command's error: returned to `main` untouched, exit 1.
+    Command(CommandError),
+}
+
+impl From<UsageError> for GlueError {
+    fn from(e: UsageError) -> Self {
+        GlueError::Usage(e)
+    }
+}
+
+impl From<CommandError> for GlueError {
+    fn from(e: CommandError) -> Self {
+        GlueError::Command(e)
+    }
+}
+
+/// A command's return value, turned into an exit code. An `Err` is carried to `main` instead of
+/// being printed.
 pub trait Output {
-    /// Reports the value to `err` if needed and returns the exit code.
-    fn report(self, err: &mut dyn Write) -> ExitCode;
+    /// Turns the value into an exit code; a command's `Err` becomes a [`CommandError`].
+    fn report(self) -> Result<ExitCode, CommandError>;
 }
 
 /// The success types a `Result` may carry: `()` and `ExitCode`. Keeps `Result<Result<..>>` from
@@ -30,26 +72,22 @@ impl Success for ExitCode {
 }
 
 impl Output for () {
-    fn report(self, _err: &mut dyn Write) -> ExitCode {
-        ExitCode::SUCCESS
+    fn report(self) -> Result<ExitCode, CommandError> {
+        Ok(ExitCode::SUCCESS)
     }
 }
 
 impl Output for ExitCode {
-    fn report(self, _err: &mut dyn Write) -> ExitCode {
-        self
+    fn report(self) -> Result<ExitCode, CommandError> {
+        Ok(self)
     }
 }
 
-impl<T: Success, E: Display> Output for Result<T, E> {
-    fn report(self, err: &mut dyn Write) -> ExitCode {
+impl<T: Success, E: Debug + 'static> Output for Result<T, E> {
+    fn report(self) -> Result<ExitCode, CommandError> {
         match self {
-            Ok(value) => value.exit_code(),
-            Err(e) => {
-                // Ignore write errors (closed pipe).
-                let _ = writeln!(err, "Error: {e:#}");
-                ExitCode::FAILURE
-            }
+            Ok(value) => Ok(value.exit_code()),
+            Err(e) => Err(CommandError::new(e)),
         }
     }
 }
@@ -60,55 +98,42 @@ mod tests {
     use std::fmt;
 
     #[test]
-    fn unit_is_success_and_prints_nothing() {
-        let mut err = Vec::new();
-        assert_eq!(().report(&mut err), ExitCode::SUCCESS);
-        assert!(err.is_empty());
+    fn unit_is_success() {
+        assert_eq!(().report().unwrap(), ExitCode::SUCCESS);
     }
 
     #[test]
     fn exit_code_passes_through() {
-        let mut err = Vec::new();
-        assert_eq!(ExitCode::from(7).report(&mut err), ExitCode::from(7));
-        assert!(err.is_empty());
+        assert_eq!(ExitCode::from(7).report().unwrap(), ExitCode::from(7));
     }
 
     #[test]
     fn ok_unit_and_ok_exit_code() {
-        let mut err = Vec::new();
-        assert_eq!(Ok::<(), String>(()).report(&mut err), ExitCode::SUCCESS);
+        assert_eq!(Ok::<(), String>(()).report().unwrap(), ExitCode::SUCCESS);
         assert_eq!(
-            Ok::<ExitCode, String>(ExitCode::from(3)).report(&mut err),
+            Ok::<ExitCode, String>(ExitCode::from(3)).report().unwrap(),
             ExitCode::from(3)
         );
-        assert!(err.is_empty());
-    }
-
-    fn stderr_of(result: impl Output) -> (ExitCode, String) {
-        let mut err = Vec::new();
-        let code = result.report(&mut err);
-        (code, String::from_utf8(err).unwrap())
     }
 
     #[test]
-    fn err_string_prints_error_line_and_fails() {
-        let (code, text) = stderr_of(Err::<(), _>(String::from("boom")));
-        assert_eq!(code, ExitCode::FAILURE);
-        assert_eq!(text, "Error: boom\n");
+    fn err_reaches_the_caller_with_the_errors_debug() {
+        let err = Err::<(), _>(String::from("boom")).report().unwrap_err();
+        // A plain `String` prints with its own `Debug`, quotes and all, like `main` would.
+        assert_eq!(format!("{err:?}"), "\"boom\"");
     }
 
     #[test]
     fn err_boxed_error() {
         let boxed: Box<dyn std::error::Error> = "bad thing".into();
-        let (code, text) = stderr_of(Err::<ExitCode, _>(boxed));
-        assert_eq!(code, ExitCode::FAILURE);
-        assert_eq!(text, "Error: bad thing\n");
+        let err = Err::<ExitCode, _>(boxed).report().unwrap_err();
+        assert_eq!(format!("{err:?}"), "\"bad thing\"");
     }
 
     #[test]
-    fn err_custom_error_uses_alternate_display() {
+    fn the_formatter_flags_reach_the_original_error() {
         struct Custom;
-        impl fmt::Display for Custom {
+        impl fmt::Debug for Custom {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 if f.alternate() {
                     write!(f, "outer: inner")
@@ -117,8 +142,16 @@ mod tests {
                 }
             }
         }
-        let (code, text) = stderr_of(Err::<(), _>(Custom));
-        assert_eq!(code, ExitCode::FAILURE);
-        assert_eq!(text, "Error: outer: inner\n");
+        let err = Err::<(), _>(Custom).report().unwrap_err();
+        assert_eq!(format!("{err:?}"), "outer");
+        assert_eq!(format!("{err:#?}"), "outer: inner");
+    }
+
+    #[test]
+    fn glue_errors_convert_from_both_kinds() {
+        let usage: GlueError = UsageError::new("bad").into();
+        let command: GlueError = CommandError::new("boom").into();
+        assert!(matches!(usage, GlueError::Usage(_)));
+        assert!(matches!(command, GlueError::Command(_)));
     }
 }

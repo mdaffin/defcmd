@@ -4,7 +4,8 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use crate::parse::{Parsed, UsageError};
+use crate::output::GlueError;
+use crate::parse::Parsed;
 
 /// What kind of parameter a [`ParamSpec`] describes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,9 +133,9 @@ pub struct Registration {
     pub spec: &'static CommandSpec,
     /// Module path, function name and `file:line` of the command, for validation messages.
     pub location: Location,
-    /// Runs the command. `Err` is a usage error found while converting values; the `Ok` code is
-    /// the exit code. Anything the command's result needs to report goes to the writer.
-    pub run: fn(&Parsed, &mut dyn Write) -> Result<ExitCode, UsageError>,
+    /// Runs the command. `Err` is a usage error found while converting values, or the command's
+    /// own error on its way to `main`; the `Ok` code is the exit code.
+    pub run: fn(&Parsed, &mut dyn Write) -> Result<ExitCode, GlueError>,
 }
 
 inventory::collect!(Registration);

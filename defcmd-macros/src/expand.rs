@@ -411,7 +411,7 @@ fn expand(mut func: ItemFn, root: bool, attr: CommandAttr) -> syn::Result<TokenS
     let entry = root.then(|| {
         quote! {
             #[allow(dead_code)]
-            fn main() -> ::std::process::ExitCode {
+            fn main() -> ::core::result::Result<::std::process::ExitCode, ::defcmd::CommandError> {
                 ::defcmd::__private::main(::core::option_env!("CARGO_BIN_NAME"))
             }
         }
@@ -434,16 +434,15 @@ fn expand(mut func: ItemFn, root: bool, attr: CommandAttr) -> syn::Result<TokenS
 
             fn __glue(
                 __parsed: &::defcmd::Parsed,
-                __err: &mut dyn ::std::io::Write,
-            ) -> ::core::result::Result<::std::process::ExitCode, ::defcmd::UsageError> {
+                _: &mut dyn ::std::io::Write,
+            ) -> ::core::result::Result<::std::process::ExitCode, ::defcmd::GlueError> {
                 // Taken before the parameters are bound, so a parameter named like the
                 // function cannot hide it.
                 let __command = #inner;
                 #(#converts)*
                 ::core::result::Result::Ok(::defcmd::Output::report(
                     __command(#(#idents),*),
-                    __err,
-                ))
+                )?)
             }
 
             ::defcmd::__private::inventory::submit! {

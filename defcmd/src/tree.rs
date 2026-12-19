@@ -127,12 +127,13 @@ impl<'a> Node<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse::{Parsed, UsageError};
+    use crate::output::GlueError;
+    use crate::parse::Parsed;
     use crate::spec::CommandSpec;
     use std::io::Write;
     use std::process::ExitCode;
 
-    fn glue(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         Ok(ExitCode::SUCCESS)
     }
 

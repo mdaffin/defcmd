@@ -4,8 +4,8 @@
 //! $ conf                              # root returns `()`: prints a hint, exit 0
 //! $ conf check app.conf               # `Result<(), ConfigError>`: `?` just works
 //! $ conf get app.conf port
-//! $ conf get app.conf nope            # Error: key `nope` not found in app.conf   (exit 1)
-//! $ conf check missing.conf           # Error: cannot read missing.conf: No such file ... (exit 1)
+//! $ conf get app.conf nope            # Error: MissingKey { path: "app.conf", key: "nope" }   (exit 1)
+//! $ conf check missing.conf           # Error: Read { path: "missing.conf", source: Os { .. } } (exit 1)
 //! $ conf has app.conf port            # `ExitCode`: silent, exit 0 if present, 1 if not
 //! $ conf get app.conf                 # usage error, printed by defcmd             (exit 2)
 //! $ conf get app.conf port extra      # usage error: unexpected argument 'extra'   (exit 2)
@@ -24,14 +24,15 @@
 //! A command may return any of:
 //! - `()`                         exit 0
 //! - `ExitCode`                   exit with that code, nothing printed
-//! - `Result<T, E>`               `T` is any of these (not another `Result`), `E: Display`
+//! - `Result<T, E>`               `T` is any of these (not another `Result`), `E: Debug`
 //!
 //! Unlike nushell, a returned value is not printed: a command prints its own output, as `get`
 //! does below.
 //!
-//! On `Err(e)`, defcmd prints `Error: {e:#}` to stderr and exits 1. `{:#}` means that
-//! `anyhow::Error` shows its whole chain, and plain `Display` types are unaffected. This
-//! also means `Box<dyn Error>` and `String` work as error types without any glue.
+//! On `Err(e)`, the error reaches the generated `fn main` unprinted, so its own `Debug` reports
+//! it and the exit code is 1, exactly like any `Result` from `main`: `anyhow::Error` shows its
+//! chain, `color-eyre` runs its hook, and a derived `Debug` — like `ConfigError` below — prints
+//! in that shape. `Box<dyn Error>` and `String` work as error types without any glue.
 //!
 //! Every command converts its result on its own, so different commands in one tree can use
 //! different return types, as below.

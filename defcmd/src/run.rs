@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::help::{render_help, render_usage_error, render_version};
+use crate::output::{CommandError, GlueError};
 use crate::parse::{Outcome, Raw, parse_with_globals};
 use crate::spec::{CommandSpec, ParamSpec, Registration};
 use crate::tree::Node;
@@ -48,18 +49,21 @@ fn usage_error(
 /// Runs the command that `args` select among `registrations`: the root, or the subcommand named
 /// by the leading words. The first item of `args` is the program name.
 /// Panics first if the tree is invalid (see `validate`).
+///
+/// A usage error is printed here and answered with exit 2; a command's own `Err` is returned
+/// unprinted, for the caller (`main`) to report.
 pub(crate) fn run_registrations(
     registrations: &[&Registration],
     args: &[OsString],
     out: &mut dyn Write,
     err: &mut dyn Write,
-) -> ExitCode {
+) -> Result<ExitCode, CommandError> {
     // Clashes between commands only show at run time, so check on every start-up.
     crate::validate::check_registrations(registrations);
     let program = program_name(args.first());
     let Some(tree) = Node::build(registrations) else {
         emit(err, "Error: no root command is registered\n");
-        return ExitCode::from(1);
+        return Ok(ExitCode::from(1));
     };
 
     // The root's global flags are accepted at every level; their values are kept here.
@@ -77,14 +81,14 @@ pub(crate) fn run_registrations(
                     out,
                     &render_help(spec, &program, &node.descendants(), &extra),
                 );
-                return ExitCode::SUCCESS;
+                return Ok(ExitCode::SUCCESS);
             }
             Ok(Outcome::Version) => {
                 emit(
                     out,
                     &render_version(&program, spec.version.unwrap_or_default()),
                 );
-                return ExitCode::SUCCESS;
+                return Ok(ExitCode::SUCCESS);
             }
             Ok(Outcome::Run(parsed)) => {
                 let Some(reg) = node.reg else {
@@ -94,18 +98,21 @@ pub(crate) fn run_registrations(
                         err,
                         &render_help(spec, &program, &node.descendants(), &extra),
                     );
-                    return ExitCode::from(2);
+                    return Ok(ExitCode::from(2));
                 };
                 return match (reg.run)(&parsed, err) {
-                    Ok(code) => code,
-                    Err(e) => usage_error(err, spec, &program, &e.to_string(), &extra),
+                    Ok(code) => Ok(code),
+                    Err(GlueError::Usage(e)) => {
+                        Ok(usage_error(err, spec, &program, &e.to_string(), &extra))
+                    }
+                    Err(GlueError::Command(e)) => Err(e),
                 };
             }
             Ok(Outcome::Sub { index, rest: after }) => {
                 node = &node.children[index];
                 rest = after;
             }
-            Err(e) => return usage_error(err, spec, &program, &e.to_string(), &extra),
+            Err(e) => return Ok(usage_error(err, spec, &program, &e.to_string(), &extra)),
         }
     }
 }
@@ -122,13 +129,28 @@ pub(crate) fn apply_bin_name(mut args: Vec<OsString>, bin_name: Option<&str>) ->
     args
 }
 
-/// What the generated `fn main` calls.
-pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> ExitCode {
-    try_run(apply_bin_name(std::env::args_os().collect(), bin_name))
+/// What the generated `fn main` calls. The result is returned, so `main`'s `Termination` reports
+/// a command's error with its `Debug` and exit 1.
+pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> Result<ExitCode, CommandError> {
+    let args = apply_bin_name(std::env::args_os().collect(), bin_name);
+    let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
+    run_registrations(
+        &registrations,
+        &args,
+        &mut std::io::stdout(),
+        &mut std::io::stderr(),
+    )
 }
 
-/// Like [`try_run`], but writes defcmd's own output (help, version, usage errors and the
-/// `Error:` line for a returned `Err`) to `out` and `err`.
+/// Reports a command error the way `Termination` would: an `Error:` line with the error's
+/// `Debug`, then exit 1.
+fn report_command_error(err: &mut dyn Write, e: &CommandError) {
+    emit(err, &format!("Error: {e:?}\n"));
+}
+
+/// Like [`try_run`], but writes defcmd's own output (help, version, usage errors) to `out` and
+/// `err`. A command's `Err` is reported the way `main` would report it, so the returned code is
+/// the one the program exits with.
 pub fn try_run_with<I, S>(args: I, out: &mut dyn Write, err: &mut dyn Write) -> ExitCode
 where
     I: IntoIterator<Item = S>,
@@ -136,11 +158,18 @@ where
 {
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
     let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
-    run_registrations(&registrations, &args, out, err)
+    match run_registrations(&registrations, &args, out, err) {
+        Ok(code) => code,
+        Err(e) => {
+            report_command_error(err, &e);
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Parses `args` (the first item is the program name) and runs the matching command, returning
-/// the exit code instead of exiting. Uses the real stdout and stderr.
+/// the exit code instead of exiting. Uses the real stdout and stderr. A command's `Err` is
+/// reported the way `main` would: `Error:` with the error's `Debug`, exit 1.
 pub fn try_run<I, S>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = S>,
@@ -171,20 +200,24 @@ mod tests {
 
     static CALLS: AtomicUsize = AtomicUsize::new(0);
 
-    fn glue_ok(parsed: &Parsed, _err: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_ok(parsed: &Parsed, _err: &mut dyn Write) -> Result<ExitCode, GlueError> {
         assert_eq!(parsed.get::<String>(0).unwrap(), "World");
         assert!(parsed.get_opt::<bool>(1).unwrap().is_none());
         CALLS.fetch_add(1, Ordering::SeqCst);
         Ok(ExitCode::SUCCESS)
     }
 
-    fn glue_usage_error(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
-        Err(UsageError::new(
+    fn glue_usage_error(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
+        Err(GlueError::Usage(UsageError::new(
             "invalid value 'x' for 'name': expected int",
-        ))
+        )))
     }
 
-    fn glue_unreachable(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_command_error(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
+        Err(GlueError::Command(CommandError::new(String::from("boom"))))
+    }
+
+    fn glue_unreachable(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         panic!("the command must not run");
     }
 
@@ -203,6 +236,11 @@ mod tests {
         spec: &HELLO,
         run: glue_unreachable,
     };
+    static BOOM: Registration = Registration {
+        location: crate::spec::Location::UNKNOWN,
+        spec: &HELLO,
+        run: glue_command_error,
+    };
 
     #[test]
     #[should_panic(expected = "invalid command tree:\n  - more than one root command (2)")]
@@ -212,10 +250,24 @@ mod tests {
         let _ = run_registrations(&[&OK, &NEVER], &args, &mut out, &mut err);
     }
 
+    /// Like [`try_run_with`]'s collapse: what a generated `main` would do with the `Err`.
+    fn collapse(result: Result<ExitCode, CommandError>, err: &mut dyn Write) -> ExitCode {
+        match result {
+            Ok(code) => code,
+            Err(e) => {
+                report_command_error(err, &e);
+                ExitCode::FAILURE
+            }
+        }
+    }
+
     fn run(reg: &Registration, args: &[&str]) -> (ExitCode, String, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_registrations(&[reg], &args, &mut out, &mut err);
+        let code = collapse(
+            run_registrations(&[reg], &args, &mut out, &mut err),
+            &mut err,
+        );
         (
             code,
             String::from_utf8(out).unwrap(),
@@ -277,13 +329,38 @@ mod tests {
     fn a_missing_root_is_an_error() {
         let args = [OsString::from("hello")];
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_registrations(&[], &args, &mut out, &mut err);
+        let code = collapse(run_registrations(&[], &args, &mut out, &mut err), &mut err);
         assert_eq!(code, ExitCode::from(1));
         assert!(out.is_empty());
         assert_eq!(
             String::from_utf8(err).unwrap(),
             "Error: no root command is registered\n"
         );
+    }
+
+    #[test]
+    fn a_command_error_is_returned_unprinted_with_its_debug() {
+        let args = [OsString::from("hello"), OsString::from("World")];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = run_registrations(&[&BOOM], &args, &mut out, &mut err);
+        let e = match result {
+            Err(e) => e,
+            Ok(code) => panic!("expected the error, got exit {code:?}"),
+        };
+        // defcmd prints nothing itself; the caller decides how the error looks.
+        assert_eq!(format!("{e:?}"), "\"boom\"");
+        assert!(out.is_empty());
+        assert_eq!(String::from_utf8(err).unwrap(), "");
+    }
+
+    #[test]
+    fn collapse_reports_a_command_error_like_main_does() {
+        let args = [OsString::from("hello"), OsString::from("World")];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = run_registrations(&[&BOOM], &args, &mut out, &mut err);
+        let code = collapse(result, &mut err);
+        assert_eq!(code, ExitCode::FAILURE);
+        assert_eq!(String::from_utf8(err).unwrap(), "Error: \"boom\"\n");
     }
 
     struct Closed;
@@ -300,7 +377,10 @@ mod tests {
     fn closed_output_does_not_panic_or_change_the_exit_code() {
         let run_closed = |args: &[&str]| {
             let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-            run_registrations(&[&NEVER], &args, &mut Closed, &mut Closed)
+            collapse(
+                run_registrations(&[&NEVER], &args, &mut Closed, &mut Closed),
+                &mut Closed,
+            )
         };
         assert_eq!(run_closed(&["hello", "--help"]), ExitCode::SUCCESS);
         assert_eq!(run_closed(&["hello", "--version"]), ExitCode::SUCCESS);
@@ -315,7 +395,7 @@ mod tests {
         params: &[],
         version: Some("9.9.9"),
     };
-    fn glue_global(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_global(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         Ok(ExitCode::from(7))
     }
     inventory::submit! {
@@ -351,7 +431,7 @@ mod tests {
 #[cfg(test)]
 mod dispatch_tests {
     use super::*;
-    use crate::parse::{Parsed, UsageError};
+    use crate::parse::Parsed;
     use crate::spec::ParamSpec;
     use crate::test_util::{documented, flag, positional, switch, with_short};
     use std::sync::Mutex;
@@ -359,7 +439,7 @@ mod dispatch_tests {
     /// Which glue ran, with the first positional it saw.
     static RAN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-    fn record(label: &str, parsed: &Parsed) -> Result<ExitCode, UsageError> {
+    fn record(label: &str, parsed: &Parsed) -> Result<ExitCode, GlueError> {
         let first = if parsed.spec.params.is_empty() {
             String::new()
         } else {
@@ -376,13 +456,13 @@ mod dispatch_tests {
         RAN.lock().unwrap().iter().any(|r| r == label)
     }
 
-    fn glue_root(p: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_root(p: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         record("root", p)
     }
-    fn glue_get(p: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_get(p: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         record("get", p)
     }
-    fn glue_has(p: &Parsed, _: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_has(p: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         record("has", p)
     }
 
@@ -454,7 +534,8 @@ mod dispatch_tests {
     fn run(regs: &[&Registration], args: &[&str]) -> (ExitCode, String, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_registrations(regs, &args, &mut out, &mut err);
+        let code = run_registrations(regs, &args, &mut out, &mut err)
+            .expect("no command error in this tree");
         (
             code,
             String::from_utf8(out).unwrap(),
@@ -628,11 +709,11 @@ Flags:
 
     // A root with `--verbose` and a value flag `--prio`, one child with its own flags. Their
     // glue writes its own name to `err`, so a test sees which body ran without shared state.
-    fn glue_todo(_: &Parsed, err: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_todo(_: &Parsed, err: &mut dyn Write) -> Result<ExitCode, GlueError> {
         emit(err, "ran todo");
         Ok(ExitCode::SUCCESS)
     }
-    fn glue_todo_list(_: &Parsed, err: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_todo_list(_: &Parsed, err: &mut dyn Write) -> Result<ExitCode, GlueError> {
         emit(err, "ran list");
         Ok(ExitCode::SUCCESS)
     }
@@ -885,23 +966,23 @@ Flags:
 #[cfg(test)]
 mod global_dispatch_tests {
     use super::*;
-    use crate::parse::{Parsed, UsageError};
+    use crate::parse::Parsed;
     use crate::spec::{Location, ParamSpec};
     use crate::test_util::{flag, global, positional, switch, with_short};
 
     // Each glue reports to `err`, so a test sees what the body got.
-    fn glue_root(p: &Parsed, err: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_root(p: &Parsed, err: &mut dyn Write) -> Result<ExitCode, GlueError> {
         let verbose = p.get_opt::<bool>(0)?;
         let jobs = p.get_opt::<u8>(1)?;
         emit(err, &format!("root verbose={verbose:?} jobs={jobs:?}"));
         Ok(ExitCode::SUCCESS)
     }
-    fn glue_list(p: &Parsed, err: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_list(p: &Parsed, err: &mut dyn Write) -> Result<ExitCode, GlueError> {
         let verbose = p.get_opt::<bool>(1)?;
         emit(err, &format!("list verbose={verbose:?}"));
         Ok(ExitCode::SUCCESS)
     }
-    fn glue_plain(p: &Parsed, err: &mut dyn Write) -> Result<ExitCode, UsageError> {
+    fn glue_plain(p: &Parsed, err: &mut dyn Write) -> Result<ExitCode, GlueError> {
         emit(err, &format!("plain {:?}", p.get_opt::<String>(0)?));
         Ok(ExitCode::SUCCESS)
     }
@@ -955,7 +1036,8 @@ mod global_dispatch_tests {
     fn app(args: &[&str]) -> (ExitCode, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_registrations(&[&R_ROOT, &R_LIST, &R_PLAIN], &args, &mut out, &mut err);
+        let code = run_registrations(&[&R_ROOT, &R_LIST, &R_PLAIN], &args, &mut out, &mut err)
+            .expect("no command error in this tree");
         assert!(out.is_empty());
         (code, String::from_utf8(err).unwrap())
     }
