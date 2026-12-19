@@ -407,6 +407,10 @@ glue. Usage errors print an `Error:` line and a `help:` line to stderr and exit 
 A command that wants its own codes returns `ExitCode` or `Result<ExitCode, E>`. Nothing in a
 command body is expected to call `std::process::exit`.
 
+The optional `color-eyre` feature makes the generated `main` install color-eyre's handler (and
+panic hook) once, so eyre-based errors are reported with color-eyre without the program calling
+`color_eyre::install()` itself.
+
 | Command returns | Result                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `()`            | exit 0                                                                                      |

@@ -14,6 +14,12 @@ rust-version = "1.85"
 [dependencies]
 defcmd-macros = { path = "../defcmd-macros", version = "0.2.1" }
 inventory = "0.3"
+color-eyre = { version = "0.6", optional = true }
+
+[features]
+# The generated `main` installs color-eyre's handler (and panic hook) once, so eyre-based
+# errors are reported with color-eyre without the program calling `install()` itself.
+color-eyre = ["dep:color-eyre"]
 
 
 # `CARGO_BIN_NAME` names the program in help output, and the example's docs call it `conf`.
