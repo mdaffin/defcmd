@@ -45,7 +45,6 @@ pub const fn switch(name: &'static str, long: &'static str) -> ParamSpec {
     }
 }
 
-/// `p` with its doc comment set.
 pub const fn documented(p: ParamSpec, doc: &'static str) -> ParamSpec {
     ParamSpec { doc, ..p }
 }
@@ -60,7 +59,6 @@ pub const fn flag(name: &'static str, long: &'static str) -> ParamSpec {
     }
 }
 
-/// `p` with a short name.
 pub const fn with_short(p: ParamSpec, short: char) -> ParamSpec {
     ParamSpec {
         short: Some(short),
@@ -68,7 +66,6 @@ pub const fn with_short(p: ParamSpec, short: char) -> ParamSpec {
     }
 }
 
-/// `p` marked as an optional positional.
 pub const fn optional(p: ParamSpec) -> ParamSpec {
     ParamSpec {
         optional: true,
@@ -76,13 +73,11 @@ pub const fn optional(p: ParamSpec) -> ParamSpec {
     }
 }
 
-/// `p` marked as the rest positional.
 pub const fn rest(p: ParamSpec) -> ParamSpec {
     ParamSpec { rest: true, ..p }
 }
 
-/// `p` marked as a rest that collects its arguments as they are. The macro never emits
-/// `passthrough` without `rest`, so this sets both.
+/// The macro never emits `passthrough` without `rest`, so this sets both.
 pub const fn rest_passthrough(p: ParamSpec) -> ParamSpec {
     ParamSpec {
         rest: true,
@@ -91,8 +86,7 @@ pub const fn rest_passthrough(p: ParamSpec) -> ParamSpec {
     }
 }
 
-/// `p` marked as a rest that needs at least one argument. The macro never emits `required`
-/// without `rest`, so this sets both.
+/// The macro never emits `required` without `rest`, so this sets both.
 pub const fn rest_required(p: ParamSpec) -> ParamSpec {
     ParamSpec {
         rest: true,
@@ -101,7 +95,6 @@ pub const fn rest_required(p: ParamSpec) -> ParamSpec {
     }
 }
 
-/// `p` marked as a repeatable value flag.
 pub const fn repeatable(p: ParamSpec) -> ParamSpec {
     ParamSpec {
         repeatable: true,
@@ -117,12 +110,10 @@ pub const fn negatable(p: ParamSpec) -> ParamSpec {
     }
 }
 
-/// `p` marked as a global flag.
 pub const fn global(p: ParamSpec) -> ParamSpec {
     ParamSpec { global: true, ..p }
 }
 
-/// `p` with its env var set.
 pub const fn with_env(p: ParamSpec, env: &'static str) -> ParamSpec {
     ParamSpec {
         env: Some(env),

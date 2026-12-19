@@ -11,13 +11,12 @@ use crate::parse::{Outcome, Raw, parse_with_globals};
 use crate::spec::{CommandSpec, ParamSpec, Registration};
 use crate::tree::Node;
 
-/// Writes `text` and flushes. A closed pipe (`| head`) is not an error for defcmd's own output.
+/// A closed pipe (`| head`) is not an error for defcmd's own output.
 fn emit(w: &mut dyn Write, text: &str) {
     let _ = w.write_all(text.as_bytes());
     let _ = w.flush();
 }
 
-/// The program name: the file name of `argv[0]`.
 fn program_name(argv0: Option<&OsString>) -> String {
     argv0
         .and_then(|a| Path::new(a).file_name())
@@ -117,8 +116,8 @@ pub(crate) fn run_registrations(
     }
 }
 
-/// `args` with the program name replaced by `bin_name` when there is one (the `CARGO_BIN_NAME`
-/// of the crate that has the root command), so help shows the Cargo target's name.
+/// `bin_name` is the `CARGO_BIN_NAME` of the crate that has the root command, so help shows the
+/// Cargo target's name.
 pub(crate) fn apply_bin_name(mut args: Vec<OsString>, bin_name: Option<&str>) -> Vec<OsString> {
     if let Some(name) = bin_name {
         match args.first_mut() {
@@ -146,8 +145,7 @@ pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> Result<ExitC
     )
 }
 
-/// Reports a command error the way `Termination` would: an `Error:` line with the error's
-/// `Debug`, then exit 1.
+/// Reports a command error the way `Termination` would.
 fn report_command_error(err: &mut dyn Write, e: &CommandError) {
     emit(err, &format!("Error: {e:?}\n"));
 }
@@ -351,7 +349,6 @@ mod tests {
             Err(e) => e,
             Ok(code) => panic!("expected the error, got exit {code:?}"),
         };
-        // defcmd prints nothing itself; the caller decides how the error looks.
         assert_eq!(format!("{e:?}"), "\"boom\"");
         assert!(out.is_empty());
         assert_eq!(String::from_utf8(err).unwrap(), "");

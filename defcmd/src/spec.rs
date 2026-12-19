@@ -62,7 +62,7 @@ pub struct ParamSpec {
 
 impl ParamSpec {
     /// Whether this is a global flag of a command that repeats the global flag `root` of the root
-    /// command: both are global and have the same long name.
+    /// command.
     pub(crate) fn redeclares(&self, root: &ParamSpec) -> bool {
         self.global && root.global && self.long == root.long
     }
@@ -116,7 +116,6 @@ impl Location {
 }
 
 impl std::fmt::Display for Location {
-    /// `module::function (file:line)`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,

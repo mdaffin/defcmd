@@ -59,12 +59,7 @@ pub(crate) enum Outcome {
     Version,
     /// The first positional named child `index` (as returned by the callback); `rest` are the
     /// arguments after that word.
-    Sub {
-        /// Index of the child.
-        index: usize,
-        /// The remaining arguments.
-        rest: Vec<OsString>,
-    },
+    Sub { index: usize, rest: Vec<OsString> },
 }
 
 /// Where the value of a flag goes.
@@ -311,8 +306,6 @@ pub(crate) fn parse_with_globals(
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
-        // A started passthrough rest takes every word, whatever it looks like: no flag lookup, no
-        // child callback, no help/version, no `--` handling.
         if let Some(p) = passthrough {
             collect(&mut raw[p], arg);
             i += 1;
@@ -453,11 +446,6 @@ pub(crate) fn parse_with_globals(
             raw[i] = store[g].clone();
         }
     }
-    // A flag the command line did not give takes its value from its env var, when it names one
-    // that is set. The command line wins; the env var wins over `#[default]`, which the glue
-    // applies only to a value that is still absent. A redeclared global flag reads its own env
-    // var, falling back to the root flag's, so `env` on the root applies at every command.
-    // Positionals never read env vars.
     for (i, p) in spec.params.iter().enumerate() {
         if p.kind == ParamKind::Positional || !matches!(raw[i], Raw::Absent) {
             continue;

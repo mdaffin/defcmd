@@ -37,7 +37,6 @@ pub fn render_usage(spec: &CommandSpec, program: &str, inherited: &[&ParamSpec])
     line
 }
 
-/// `head: doc`, or just `head` if there is no doc.
 fn entry(head: String, doc: &str) -> String {
     if doc.is_empty() {
         format!("  {head}")
@@ -104,7 +103,6 @@ fn parameter_entry(p: &ParamSpec) -> String {
     }
 }
 
-/// One `Subcommands:` line: the full command line and the first line of the doc, if any.
 fn subcommand_entry(spec: &CommandSpec, program: &str) -> String {
     let mut head = command_line(spec, program);
     for alias in spec.aliases {
@@ -253,7 +251,7 @@ mod tests {
         Some("'.'".to_string())
     }
 
-    // The `copy` block of `examples/flags_and_arguments.rs`: from, (to) with a default, (label).
+    // The `copy` block of `examples/flags_and_arguments.rs`.
     static COPY_PARAMS: [ParamSpec; 3] = [
         documented(positional("from"), "Source file."),
         documented(

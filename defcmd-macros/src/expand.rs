@@ -318,7 +318,6 @@ fn convert(index: usize, p: &Param) -> TokenStream {
     let ty = &p.ty;
     let inner = value_type(p);
     let conv = converter(p);
-    // The getter call, `get_opt::<T>` or `get_opt_with(.., converter)`.
     let getter = |name: &str| {
         let plain = format_ident!("{name}");
         let with = format_ident!("{name}_with");

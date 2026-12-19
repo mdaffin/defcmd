@@ -111,12 +111,11 @@ fn main(
     #[flag(global, -v)]
     verbose: bool,
 ) {
-    // Runs only when no subcommand is given.
     println!("todo (verbose={verbose}); try `todo --help`");
 }
 
 /// Add an item.
-#[command] // `add`
+#[command]
 fn add(
     /// What needs doing.
     title: String,
@@ -129,7 +128,7 @@ fn add(
 }
 
 /// List items.
-#[command] // `list`
+#[command]
 fn list(
     /// Include completed items.
     #[flag(-a)]
