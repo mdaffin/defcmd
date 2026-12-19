@@ -49,7 +49,7 @@
 //! A `#[rest(passthrough)]` rest parses its first word as usual, then takes every following word
 //! verbatim, as if after `--`, so the flags of a wrapped command need no `--`. A first word that
 //! names one of the command's subcommands still goes to the subcommand, not to the rest. A
-//! `#[rest(required)]` rest needs at least one argument; running with none is a usage error.
+//! `#[rest(required)]` rest run with no argument is a usage error.
 //!
 //! # Global flags
 //!
@@ -154,7 +154,7 @@ pub use spec::{CommandSpec, Location, ParamKind, ParamSpec, Registration};
 pub use validate::check;
 pub use value::{ArgError, FromArg, FromStrArg};
 
-/// Items used by generated code. Not part of the public API.
+/// Items used by generated code.
 #[doc(hidden)]
 pub mod __private {
     pub use inventory;

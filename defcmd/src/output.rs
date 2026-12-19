@@ -13,7 +13,6 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    /// Wraps a command error; `Debug` is forwarded to the original.
     pub(crate) fn new<E: Debug + 'static>(e: E) -> Self {
         CommandError { inner: Box::new(e) }
     }

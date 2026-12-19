@@ -126,13 +126,12 @@ fn main(
     #[default(PathBuf::from("."))]
     to: PathBuf,
     /// Overwrite the destination if it exists.
-    #[flag(-f)] // --force, -f
+    #[flag(-f)]
     force: bool,
     /// Show what would happen without doing it.
-    #[flag] // --dry-run
+    #[flag]
     dry_run: bool,
     /// Number of parallel jobs.
-    // The Rust name is `parallelism`; the command line says `--jobs`.
     #[flag(--jobs, -j)]
     #[default(4)]
     parallelism: usize,
@@ -140,14 +139,14 @@ fn main(
     #[flag]
     retries: Option<u32>,
     /// Coloured output; `--no-color` turns it off.
-    #[flag] // --color, --no-color
+    #[flag]
     #[default(true)]
     color: bool,
     /// Skip files matching a pattern.
-    #[flag(-x)] // --exclude, -x
+    #[flag(-x)]
     exclude: Vec<String>,
     /// Follow symlinks (unset means use the default behaviour).
-    #[flag] // --links, --no-links
+    #[flag]
     links: Option<bool>,
 ) {
     println!(
@@ -160,14 +159,13 @@ fn main(
 #[command(alias = rm)]
 fn remove(
     /// Files to remove.
-    // `#[rest]` may be empty; this loop then does nothing.
     #[rest]
     files: Vec<PathBuf>,
     /// Descend into directories.
-    #[flag(-r)] // --recursive, -r
+    #[flag(-r)]
     recursive: bool,
     /// Ignore files that do not exist.
-    #[flag(-f)] // --force, -f
+    #[flag(-f)]
     force: bool,
 ) {
     for f in files {
