@@ -60,8 +60,8 @@ The doc comment on a command is its help text; the doc comment on each parameter
   after the subcommand word; commands that read it repeat the flag.
 - **Environment variables.** `#[flag(env = "NAME")]` lets a flag take its value from the
   environment; the command line wins over the env var, the env var over `#[default]`.
-- **Exit codes.** A command returns `()`, [`std::process::ExitCode`], or a `Result` with a
-  `Display` error. `Err` exits 1, usage errors exit 2, and `--help`/`--version` exit 0.
+- **Exit codes.** A command returns `()`, [`std::process::ExitCode`], or a `Result` with a `Debug`
+  error. `Err` reaches `main` and exits 1, usage errors exit 2, `--help`/`--version` exit 0.
 - **Testing.** `try_run`/`try_run_with` run the registered commands from an explicit argument list
   and return the exit code; `check` validates the whole tree once.
 
@@ -398,20 +398,20 @@ Error: invalid value 'abc' for '--port': expected int
 
 ## Return values and exit codes
 
-A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with an error that is
-`Display`. `Err(e)` prints `Error: {e:#}` to stderr and exits 1; the `{:#}` form shows the whole
-error chain of `anyhow::Error` while leaving plain `Display` types unaffected, so `String`,
-`Box<dyn std::error::Error>` and friends all work without glue. Usage errors print an `Error:`
-line and a `help:` line to stderr and exit 2.
+A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with a `Debug` error.
+`Err(e)` reaches the generated `fn main` unprinted, so the error's own `Debug` reports it and the
+exit code is 1, exactly like any `Result` from `main`: `anyhow::Error` shows its whole chain,
+`color-eyre` runs its hook, and `String`, `Box<dyn std::error::Error>` and friends work without
+glue. Usage errors print an `Error:` line and a `help:` line to stderr and exit 2.
 
 A command that wants its own codes returns `ExitCode` or `Result<ExitCode, E>`. Nothing in a
 command body is expected to call `std::process::exit`.
 
-| Command returns | Result                                                                        |
-| --------------- | ----------------------------------------------------------------------------- |
-| `()`            | exit 0                                                                        |
-| `ExitCode`      | exit with that code, nothing printed                                          |
-| `Result<T, E>`  | `T` is any of these, `E: Display`; `Err(e)` prints `Error: {e:#}` and exits 1 |
+| Command returns | Result                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `()`            | exit 0                                                                                      |
+| `ExitCode`      | exit with that code, nothing printed                                                        |
+| `Result<T, E>`  | `T` is any of these, `E: Debug`; `Err` reaches `main`, which prints its `Debug` and exits 1 |
 
 Exit codes used by defcmd itself: `0` for success and `--help`/`--version` (written to stdout),
 `1` when the command returned `Err`, and `2` for a usage error (written to stderr).

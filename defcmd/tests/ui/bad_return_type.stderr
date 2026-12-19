@@ -18,6 +18,6 @@ help: the following other types implement trait `defcmd::Output`
   | impl Output for ExitCode {
   | ^^^^^^^^^^^^^^^^^^^^^^^^ `ExitCode`
 ...
-  | impl<T: Success, E: Display> Output for Result<T, E> {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Result<T, E>`
+  | impl<T: Success, E: Debug + 'static> Output for Result<T, E> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Result<T, E>`
   = note: this error originates in the attribute macro `command` (in Nightly builds, run with -Z macro-backtrace for more info)

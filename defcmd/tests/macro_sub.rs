@@ -96,7 +96,8 @@ fn an_err_result_is_reported_with_exit_1() {
     let (code, out, err) = run(&["app", "check", "bad"]);
     assert_eq!(code, ExitCode::from(1));
     assert_eq!(out, "");
-    assert_eq!(err, "Error: cannot read bad\n");
+    // The error's own `Debug`, the way `Termination` would print it: `String` quotes.
+    assert_eq!(err, "Error: \"cannot read bad\"\n");
 }
 
 #[test]

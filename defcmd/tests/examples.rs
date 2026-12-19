@@ -214,9 +214,10 @@ mod errors {
         let r = conf(&["check", "/nonexistent/missing.conf"]);
         assert_eq!(r.code, 1);
         assert_eq!(r.stdout, "");
+        // The error's own `Debug`, as `Termination` prints it; the `io::Error` part varies.
         assert!(
             r.stderr
-                .starts_with("Error: cannot read /nonexistent/missing.conf: No such file"),
+                .starts_with("Error: Read { path: \"/nonexistent/missing.conf\", source: Os {"),
             "{}",
             r.stderr
         );
@@ -241,7 +242,10 @@ mod errors {
         assert_eq!(r.stdout, "");
         assert_eq!(
             r.stderr,
-            format!("Error: key `nope` not found in {}\n", file.arg())
+            format!(
+                "Error: MissingKey {{ path: {:?}, key: \"nope\" }}\n",
+                file.arg()
+            )
         );
     }
 
@@ -264,7 +268,12 @@ mod errors {
     fn has_still_reports_an_unreadable_file() {
         let r = conf(&["has", "/nonexistent/missing.conf", "port"]);
         assert_eq!(r.code, 1);
-        assert!(r.stderr.starts_with("Error: cannot read "), "{}", r.stderr);
+        assert!(
+            r.stderr
+                .starts_with("Error: Read { path: \"/nonexistent/missing.conf\","),
+            "{}",
+            r.stderr
+        );
     }
 
     #[test]

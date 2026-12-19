@@ -93,10 +93,11 @@
 //!
 //! # Return values and exit codes
 //!
-//! A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with an error
-//! that is `Display` (see [`Output`]). `Err(e)` prints `Error: {e:#}` and exits 1. A usage error
-//! prints an `Error:` line and a `help:` line to stderr and exits 2. `--help` and `--version`
-//! exit 0.
+//! A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with a `Debug`
+//! error (see [`Output`]). An `Err` is returned to the generated `fn main` unprinted, so the
+//! error's own `Debug` reports it — `anyhow` shows its chain, `color-eyre` runs its hook — and
+//! the exit code is 1, exactly like any `Result` from `fn main`. A usage error prints an
+//! `Error:` line and a `help:` line to stderr and exits 2. `--help` and `--version` exit 0.
 //!
 //! # Testing
 //!
@@ -140,6 +141,8 @@ pub use defcmd_macros::{FromArg, command};
 pub use output::Output;
 // Used by generated code only: hidden from the docs so they are not mistaken for the API.
 #[doc(hidden)]
+pub use output::{CommandError, GlueError};
+#[doc(hidden)]
 pub use parse::{Parsed, UsageError};
 pub use run::{try_run, try_run_with};
 #[doc(hidden)]
@@ -153,6 +156,7 @@ pub mod __private {
     pub use inventory;
 
     use crate::ArgError;
+    use crate::output::CommandError;
     use std::ffi::OsStr;
     use std::fmt::Display;
     use std::str::FromStr;
@@ -187,8 +191,8 @@ pub mod __private {
     }
 
     /// The body of the generated `fn main`. `bin_name` is `option_env!("CARGO_BIN_NAME")` of the
-    /// user's crate.
-    pub fn main(bin_name: Option<&'static str>) -> std::process::ExitCode {
+    /// user's crate. The result is returned, so `main`'s `Termination` reports a command's error.
+    pub fn main(bin_name: Option<&'static str>) -> Result<std::process::ExitCode, CommandError> {
         crate::run::main_with_bin_name(bin_name)
     }
 }
