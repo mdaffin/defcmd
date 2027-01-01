@@ -411,7 +411,10 @@ fn expand(mut func: ItemFn, root: bool, attr: CommandAttr) -> syn::Result<TokenS
         quote! {
             #[allow(dead_code)]
             fn main() -> ::core::result::Result<::std::process::ExitCode, ::defcmd::CommandError> {
-                ::defcmd::__private::main(::core::option_env!("CARGO_BIN_NAME"))
+                ::defcmd::__private::main(
+                    ::core::option_env!("CARGO_BIN_NAME"),
+                    ::core::option_env!("CARGO_PKG_VERSION"),
+                )
             }
         }
     });

@@ -15,11 +15,15 @@ rust-version = "1.85"
 defcmd-macros = { path = "../defcmd-macros", version = "0.3.1" }
 inventory = "0.3"
 color-eyre = { version = "0.6", optional = true }
+# 2.0.6+ needs Rust 1.88, above defcmd's 1.85 MSRV, so the resolver stays here.
+human-panic = { version = "2.0.5", optional = true }
 
 [features]
+default = ["human-panic"]
 # The generated `main` installs color-eyre's handler (and panic hook) once, so eyre-based
 # errors are reported with color-eyre without the program calling `install()` itself.
 color-eyre = ["dep:color-eyre"]
+human-panic = ["dep:human-panic"]
 
 
 # `CARGO_BIN_NAME` names the program in help output, and the example's docs call it `conf`.
