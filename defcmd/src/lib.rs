@@ -99,6 +99,10 @@
 //! the exit code is 1, exactly like any `Result` from `fn main`. A usage error prints an
 //! `Error:` line and a `help:` line to stderr and exits 2. `--help` and `--version` exit 0.
 //!
+//! The default `human-panic` feature makes the generated `main` install human-panic's hook, so a
+//! panic in a release build prints a crash report naming the program and writes a report file.
+//! Debug builds and `RUST_BACKTRACE=1` keep the plain panic; `default-features = false` opts out.
+//!
 //! The optional `color-eyre` feature makes the generated `main` install color-eyre's handler
 //! (and panic hook) once, so eyre-based errors are reported with color-eyre without the program
 //! calling `color_eyre::install()` itself. The `Location:` and backtrace-hint sections are
@@ -195,11 +199,15 @@ pub mod __private {
         Some(value.to_string())
     }
 
-    /// The body of the generated `fn main`. `bin_name` is `option_env!("CARGO_BIN_NAME")` of the
-    /// user's crate. The result is returned, so `main`'s `Termination` reports a command's error.
-    /// With the `color-eyre` feature, color-eyre's handler (and panic hook) is installed first.
-    pub fn main(bin_name: Option<&'static str>) -> Result<std::process::ExitCode, CommandError> {
-        crate::run::main_with_bin_name(bin_name)
+    /// The body of the generated `fn main`. `bin_name` and `version` are
+    /// `option_env!("CARGO_BIN_NAME")` and `option_env!("CARGO_PKG_VERSION")` of the user's
+    /// crate. The result is returned, so `main`'s `Termination` reports a command's error.
+    /// Panic hooks are installed first: human-panic's, then color-eyre's, which replaces it.
+    pub fn main(
+        bin_name: Option<&'static str>,
+        version: Option<&'static str>,
+    ) -> Result<std::process::ExitCode, CommandError> {
+        crate::run::main_with_bin_name(bin_name, version)
     }
 }
 

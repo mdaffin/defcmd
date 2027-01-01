@@ -130,7 +130,19 @@ pub(crate) fn apply_bin_name(mut args: Vec<OsString>, bin_name: Option<&str>) ->
 
 /// What the generated `fn main` calls. The result is returned, so `main`'s `Termination` reports
 /// a command's error with its `Debug` and exit 1.
-pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> Result<ExitCode, CommandError> {
+pub(crate) fn main_with_bin_name(
+    bin_name: Option<&'static str>,
+    version: Option<&'static str>,
+) -> Result<ExitCode, CommandError> {
+    #[cfg(feature = "human-panic")]
+    {
+        // Not `setup_panic!()`: its `env!("CARGO_PKG_*")` would read defcmd's own manifest here.
+        // The captured values name the program that actually crashed. Debug builds and
+        // `RUST_BACKTRACE=1` keep the plain panic, human-panic's own choice.
+        human_panic::setup_panic(move || {
+            human_panic::Metadata::new(bin_name.unwrap_or("main"), version.unwrap_or("unknown"))
+        });
+    }
     // The `color-eyre` feature's whole job: the handler also covers panics, because `install`
     // sets the panic hook. A second `install` (the program's own) just fails and is ignored.
     // The Location and RUST_BACKTRACE hint sections are end-user noise; RUST_BACKTRACE=1 still
@@ -140,6 +152,7 @@ pub(crate) fn main_with_bin_name(bin_name: Option<&'static str>) -> Result<ExitC
         .display_location_section(false)
         .display_env_section(false)
         .install();
+
     let args = apply_bin_name(std::env::args_os().collect(), bin_name);
     let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
     run_registrations(

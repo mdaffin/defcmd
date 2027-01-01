@@ -411,6 +411,11 @@ The optional `color-eyre` feature makes the generated `main` install color-eyre'
 panic hook) once, so eyre-based errors are reported with color-eyre without the program calling
 `color_eyre::install()` itself.
 
+The default `human-panic` feature installs human-panic's hook in the generated `main`, so a panic
+in a release build prints a crash report naming the program and writes a report file. Debug
+builds and `RUST_BACKTRACE=1` keep the plain panic; `default-features = false` opts out. With
+both features, color-eyre's hook replaces human-panic's.
+
 | Command returns | Result                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `()`            | exit 0                                                                                      |
