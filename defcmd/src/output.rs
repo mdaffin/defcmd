@@ -1,20 +1,45 @@
 //! What a command may return: `()`, `ExitCode`, and `Result` of either.
 
+use std::any::Any;
 use std::fmt::{self, Debug};
 use std::process::ExitCode;
 
 use crate::parse::UsageError;
 
-/// A command's error, erased: defcmd neither interprets nor prints it. The generated `fn main`
-/// returns it, so its `Debug` reaches `Termination` (or a test harness) unchanged: `anyhow`
-/// shows its chain, `color-eyre` runs its hook, whatever the error's own `Debug` does.
+/// A command's error, erased: defcmd neither interprets nor prints it, except a [`crate::Error`]
+/// with the `errors` feature on. The generated `fn main` returns it, so its `Debug` reaches
+/// `Termination` (or a test harness) unchanged: `anyhow` shows its chain, `color-eyre` runs its
+/// hook, whatever the error's own `Debug` does.
+///
+/// [`crate::Error`]: crate::Error
 pub struct CommandError {
-    inner: Box<dyn Debug>,
+    inner: Box<dyn Erased>,
 }
 
 impl CommandError {
     pub(crate) fn new<E: Debug + 'static>(e: E) -> Self {
         CommandError { inner: Box::new(e) }
+    }
+
+    /// The contained [`crate::Error`], if the command returned one.
+    ///
+    /// UFCS through `&*`, not a method call on the box: the blanket impl below also covers
+    /// `Box<dyn Erased>` itself, and a method call would find that one first.
+    #[cfg(feature = "errors")]
+    pub(crate) fn defcmd_error(&self) -> Option<&crate::Error> {
+        Erased::as_any(&*self.inner).downcast_ref::<crate::Error>()
+    }
+}
+
+/// `Debug` and `Any` together: `dyn Any + Debug` is not a valid trait object (`Debug` is not an
+/// auto trait), and the downcast to [`crate::Error`] needs `Any`.
+trait Erased: Any + Debug {
+    fn as_any(&self) -> &(dyn Any + 'static);
+}
+
+impl<T: Debug + 'static> Erased for T {
+    fn as_any(&self) -> &(dyn Any + 'static) {
+        self
     }
 }
 
@@ -152,5 +177,14 @@ mod tests {
         let command: GlueError = CommandError::new("boom").into();
         assert!(matches!(usage, GlueError::Usage(_)));
         assert!(matches!(command, GlueError::Command(_)));
+    }
+
+    #[cfg(feature = "errors")]
+    #[test]
+    fn a_defcmd_error_is_recognised_among_the_erased() {
+        let ce = CommandError::new(crate::Error::msg("x"));
+        assert!(ce.defcmd_error().is_some());
+        let ce = CommandError::new(String::from("x"));
+        assert!(ce.defcmd_error().is_none());
     }
 }

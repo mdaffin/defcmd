@@ -99,6 +99,14 @@
 //! the exit code is 1, exactly like any `Result` from `fn main`. A usage error prints an
 //! `Error:` line and a `help:` line to stderr and exits 2. `--help` and `--version` exit 0.
 //!
+//! The default `errors` feature makes defcmd report a returned [`Error`] itself: the message,
+//! the `Caused by:` chain, the `hint:` line and the error's own exit code go to stderr with no
+//! prefix. [`Error`] converts from any `std::error::Error` with its `source()` chain intact, so
+//! `?` on a thiserror error keeps the chain, and [`bail`] is `Err(Error::msg(format!(..)))`.
+//! `Error`'s `Debug` is its rendered form, so a program built without the feature still prints
+//! something sensible through `Termination`, exit 1. `Error` does not implement
+//! `std::error::Error`, which keeps the conversion blanket.
+//!
 //! The default `human-panic` feature makes the generated `main` install human-panic's hook, so a
 //! panic in a release build prints a crash report naming the program and writes a report file.
 //! Debug builds and `RUST_BACKTRACE=1` keep the plain panic; `default-features = false` opts out.
@@ -106,7 +114,8 @@
 //! The optional `color-eyre` feature makes the generated `main` install color-eyre's handler
 //! (and panic hook) once, so eyre-based errors are reported with color-eyre without the program
 //! calling `color_eyre::install()` itself. The `Location:` and backtrace-hint sections are
-//! suppressed; `RUST_BACKTRACE=1` still shows a backtrace.
+//! suppressed; `RUST_BACKTRACE=1` still shows a backtrace. With both features on, panics and
+//! eyre reports go to color-eyre's hook and a returned [`Error`] is still rendered by defcmd.
 //!
 //! # Testing
 //!
@@ -135,6 +144,7 @@ extern crate self as defcmd;
 #[cfg(not(unix))]
 compile_error!("defcmd supports Unix only (Linux and macOS)");
 
+mod error;
 mod help;
 mod output;
 mod parse;
@@ -147,6 +157,7 @@ mod validate;
 mod value;
 
 pub use defcmd_macros::{FromArg, command};
+pub use error::Error;
 pub use output::Output;
 // Used by generated code only: hidden from the docs so they are not mistaken for the API.
 #[doc(hidden)]

@@ -3,12 +3,19 @@
 //! ```text
 //! $ conf                              # root returns `()`: prints a hint, exit 0
 //! $ conf check app.conf               # `Result<(), ConfigError>`: `?` just works
-//! $ conf get app.conf port
-//! $ conf get app.conf nope            # Error: MissingKey { path: "app.conf", key: "nope" }   (exit 1)
-//! $ conf check missing.conf           # Error: Read { path: "missing.conf", source: Os { .. } } (exit 1)
+//! $ conf get app.conf port            # `Result<(), defcmd::Error>`: defcmd renders it
+//! $ conf get app.conf nope            # message and hint, no `Error:` prefix        (exit 1)
+//! $ conf check missing.conf           # `Error: Read { .. }`: the error's own `Debug` (exit 1)
 //! $ conf has app.conf port            # `ExitCode`: silent, exit 0 if present, 1 if not
 //! $ conf get app.conf                 # usage error, printed by defcmd             (exit 2)
 //! $ conf get app.conf port extra      # usage error: unexpected argument 'extra'   (exit 2)
+//! ```
+//!
+//! The missing key of `get` prints, to stderr:
+//!
+//! ```text
+//! key `nope` not found in app.conf
+//! hint: check the spelling of the key
 //! ```
 //!
 //! The last two print, to stderr:
@@ -29,17 +36,23 @@
 //! Unlike nushell, a returned value is not printed: a command prints its own output, as `get`
 //! does below.
 //!
-//! On `Err(e)`, the error reaches the generated `fn main` unprinted, so its own `Debug` reports
-//! it and the exit code is 1, exactly like any `Result` from `main`: `anyhow::Error` shows its
-//! chain, `color-eyre` runs its hook, and a derived `Debug` — like `ConfigError` below — prints
-//! in that shape. `Box<dyn Error>` and `String` work as error types without any glue.
+//! On `Err(e)` that is not a `defcmd::Error`, the error reaches the generated `fn main`
+//! unprinted, so its own `Debug` reports it and the exit code is 1, exactly like any `Result`
+//! from `main`: `anyhow::Error` shows its chain, `color-eyre` runs its hook, and a derived
+//! `Debug` — like `ConfigError` below — prints in that shape. `Box<dyn Error>` and `String`
+//! work as error types without any glue.
+//!
+//! A `defcmd::Error` (the default `errors` feature) is the exception: defcmd renders the
+//! message, the `Caused by:` chain and the `hint:` line itself, with no `Error:` prefix, and
+//! exits with the error's own code, 1 by default. Any `std::error::Error` converts into it with
+//! `?` — as `get` does with `ConfigError` — keeping the message and the chain.
 //!
 //! Every command converts its result on its own, so different commands in one tree can use
 //! different return types, as below.
 //!
 //! Exit codes used by defcmd itself:
 //! - 0  success, and `--help` / `--version` (written to stdout)
-//! - 1  the command returned `Err`
+//! - 1  the command returned `Err` (or a `defcmd::Error` without its own code)
 //! - 2  usage error (unknown flag, missing value, bad value, ...), written to stderr as
 //!      `Error: ...` followed by a `help:` line with the usage and a pointer to `--help`.
 //!      Nushell exits 1 here; 2 keeps a usage error apart from `has` answering "no".
@@ -57,7 +70,6 @@ use std::process::ExitCode;
 #[derive(Debug)]
 enum ConfigError {
     Read { path: PathBuf, source: io::Error },
-    MissingKey { path: PathBuf, key: String },
 }
 
 impl fmt::Display for ConfigError {
@@ -65,9 +77,6 @@ impl fmt::Display for ConfigError {
         match self {
             Self::Read { path, source } => {
                 write!(f, "cannot read {}: {source}", path.display())
-            }
-            Self::MissingKey { path, key } => {
-                write!(f, "key `{key}` not found in {}", path.display())
             }
         }
     }
@@ -114,14 +123,15 @@ fn get(
     file: PathBuf,
     /// Key to look up.
     key: String,
-) -> Result<(), ConfigError> {
+) -> Result<(), defcmd::Error> {
+    // `?` converts `ConfigError`: its message is the error's, its chain the `Caused by:` links.
     let entries = load(&file)?;
     let (_, value) = entries
         .into_iter()
         .find(|(k, _)| *k == key)
-        .ok_or_else(|| ConfigError::MissingKey {
-            path: file.clone(),
-            key: key.clone(),
+        .ok_or_else(|| {
+            defcmd::Error::msg(format!("key `{key}` not found in {}", file.display()))
+                .hint("check the spelling of the key")
         })?;
     println!("{value}");
     Ok(())

@@ -1,8 +1,8 @@
 //! Runs the compiled example binaries and checks what they print.
 //!
 //! `cargo test` builds every example before running integration tests, so the binaries exist.
-//! An example whose own `#[cfg(test)]` module should run needs
-//! `[[example]] name = "..." test = true` in `Cargo.toml` (see `errors` once it is added).
+//! An example whose own `#[cfg(test)]` module should run is mounted as a module by another test
+//! file (see `example_errors_unit.rs`); a `test = true` example gets no binary to run here.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -226,8 +226,9 @@ mod errors {
         );
     }
 
+    #[cfg(feature = "errors")]
     #[test]
-    fn get_of_a_missing_key_is_an_error_with_exit_1() {
+    fn get_of_a_missing_key_is_a_rendered_defcmd_error() {
         let file = ConfigFile::new("get-miss", TEXT);
         let r = conf(&["get", file.arg(), "nope"]);
         assert_eq!(r.code, 1);
@@ -235,7 +236,23 @@ mod errors {
         assert_eq!(
             r.stderr,
             format!(
-                "Error: MissingKey {{ path: {:?}, key: \"nope\" }}\n",
+                "key `nope` not found in {}\nhint: check the spelling of the key\n",
+                file.arg()
+            )
+        );
+    }
+
+    #[cfg(not(feature = "errors"))]
+    #[test]
+    fn get_of_a_missing_key_falls_back_to_its_debug_without_the_feature() {
+        let file = ConfigFile::new("get-miss", TEXT);
+        let r = conf(&["get", file.arg(), "nope"]);
+        assert_eq!(r.code, 1);
+        assert_eq!(r.stdout, "");
+        assert_eq!(
+            r.stderr,
+            format!(
+                "Error: key `nope` not found in {}\nhint: check the spelling of the key\n",
                 file.arg()
             )
         );
