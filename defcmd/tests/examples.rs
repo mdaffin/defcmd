@@ -4,7 +4,6 @@
 //! An example whose own `#[cfg(test)]` module should run needs
 //! `[[example]] name = "..." test = true` in `Cargo.toml` (see `errors` once it is added).
 
-use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -27,23 +26,16 @@ fn example_path(name: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("example `{name}` is not built (looked above {exe:?})"))
 }
 
-/// Runs example `example` with `argv[0]` set to `argv0`, so output uses the name the example's
-/// docs use (`hello`, `copy`, ...) rather than the file name.
-fn run(example: &str, argv0: &str, args: &[&str]) -> Run {
-    run_with_env(example, argv0, args, &[], &[])
+/// Runs example `example` with `args`; help and usage output use the example's own name.
+fn run(example: &str, args: &[&str]) -> Run {
+    run_with_env(example, args, &[], &[])
 }
 
 /// Like [`run`], but removes every name in `clear` from the environment and sets every pair in
 /// `set` before running, so the run does not depend on the surrounding environment.
-fn run_with_env(
-    example: &str,
-    argv0: &str,
-    args: &[&str],
-    clear: &[&str],
-    set: &[(&str, &str)],
-) -> Run {
+fn run_with_env(example: &str, args: &[&str], clear: &[&str], set: &[(&str, &str)]) -> Run {
     let mut cmd = Command::new(example_path(example));
-    cmd.arg0(argv0).args(args);
+    cmd.args(args);
     for name in clear {
         cmd.env_remove(name);
     }
@@ -64,7 +56,7 @@ mod hello {
     use super::run;
 
     fn hello(args: &[&str]) -> super::Run {
-        run("hello", "hello", args)
+        run("hello", args)
     }
 
     #[test]
@@ -164,7 +156,7 @@ mod errors {
     use std::path::PathBuf;
 
     fn conf(args: &[&str]) -> super::Run {
-        run("conf", "conf", args)
+        run("error_handling", args)
     }
 
     /// A config file under the temp dir, named for the test so parallel tests do not clash.
@@ -284,7 +276,7 @@ mod errors {
         assert_eq!(
             r.stderr,
             "Error: missing required argument 'key'\n  \
-             help: Usage: conf get <file> <key>. Use `conf get --help` for more information.\n"
+             help: Usage: error_handling get <file> <key>. Use `error_handling get --help` for more information.\n"
         );
     }
 
@@ -296,7 +288,7 @@ mod errors {
         assert_eq!(
             r.stderr,
             "Error: unexpected argument 'extra'\n  \
-             help: Usage: conf get <file> <key>. Use `conf get --help` for more information.\n"
+             help: Usage: error_handling get <file> <key>. Use `error_handling get --help` for more information.\n"
         );
     }
 
@@ -311,12 +303,12 @@ mod errors {
 Inspect simple `key = value` config files.
 
 Usage:
-  > conf
+  > error_handling
 
 Subcommands:
-  conf check - Check that a config file can be read.
-  conf get - Print the value of a key.
-  conf has - Exit 0 if the key is present, 1 if not. Prints nothing (like `grep -q`).
+  error_handling check - Check that a config file can be read.
+  error_handling get - Print the value of a key.
+  error_handling has - Exit 0 if the key is present, 1 if not. Prints nothing (like `grep -q`).
 
 Flags:
   -h, --help: Display the help message for this command
@@ -335,7 +327,7 @@ Flags:
 Print the value of a key.
 
 Usage:
-  > conf get <file> <key>
+  > error_handling get <file> <key>
 
 Flags:
   -h, --help: Display the help message for this command
@@ -353,7 +345,7 @@ mod todo {
     use super::run;
 
     fn todo(args: &[&str]) -> super::Run {
-        run("todo", "todo", args)
+        run("nushell_style", args)
     }
 
     fn ok(args: &[&str], stdout: &str) {
@@ -380,13 +372,13 @@ mod todo {
 A tiny todo list.
 
 Usage:
-  > todo {flags}
+  > nushell_style {flags}
 
 Subcommands:
-  todo add - Add an item.
-  todo list - List items.
-  todo remote add - Add a remote list.
-  todo remote remove - Remove a remote list.
+  nushell_style add - Add an item.
+  nushell_style list - List items.
+  nushell_style remote add - Add a remote list.
+  nushell_style remote remove - Remove a remote list.
 
 Flags:
   -h, --help: Display the help message for this command
@@ -398,7 +390,7 @@ Flags:
 Add an item.
 
 Usage:
-  > todo add {flags} <title>
+  > nushell_style add {flags} <title>
 
 Flags:
   -h, --help: Display the help message for this command
@@ -412,11 +404,11 @@ Parameters:
 
     const REMOTE_HELP: &str = "\
 Usage:
-  > todo remote {flags}
+  > nushell_style remote {flags}
 
 Subcommands:
-  todo remote add - Add a remote list.
-  todo remote remove - Remove a remote list.
+  nushell_style remote add - Add a remote list.
+  nushell_style remote remove - Remove a remote list.
 
 Flags:
   -h, --help: Display the help message for this command
@@ -503,7 +495,7 @@ mod deploy {
     use super::run;
 
     fn deploy(args: &[&str]) -> super::Run {
-        run("deploy", "deploy", args)
+        run("global_flags", args)
     }
 
     fn ok(args: &[&str], stdout: &str) {
@@ -571,7 +563,7 @@ mod deploy {
 Show what is deployed.
 
 Usage:
-  > deploy status {flags}
+  > global_flags status {flags}
 
 Flags:
   -h, --help: Display the help message for this command
@@ -599,7 +591,7 @@ mod serve {
     const ENV_VARS: &[&str] = &["PORT", "HOST", "VERBOSE"];
 
     fn serve(args: &[&str], env: &[(&str, &str)]) -> super::Run {
-        run_with_env("serve", "serve", args, ENV_VARS, env)
+        run_with_env("env_vars", args, ENV_VARS, env)
     }
 
     fn ok(args: &[&str], env: &[(&str, &str)], stdout: &str) {
@@ -652,7 +644,7 @@ mod serve {
 Serve a directory over HTTP.
 
 Usage:
-  > serve {flags} (dir)
+  > env_vars {flags} (dir)
 
 Flags:
   -h, --help: Display the help message for this command
@@ -676,7 +668,7 @@ mod copy {
     use super::run;
 
     fn copy(args: &[&str]) -> super::Run {
-        run("copy", "copy", args)
+        run("flags_and_arguments", args)
     }
 
     const DEFAULTS: &str =
@@ -841,10 +833,10 @@ remove \"c.txt\" recursive=true force=false
 Copy a file.
 
 Usage:
-  > copy {flags} <from> (to)
+  > flags_and_arguments {flags} <from> (to)
 
 Subcommands:
-  copy remove, rm - Remove files.
+  flags_and_arguments remove, rm - Remove files.
 
 Flags:
   -h, --help: Display the help message for this command
@@ -866,7 +858,7 @@ Parameters:
 Remove files.
 
 Usage:
-  > copy remove {flags} ...(files)
+  > flags_and_arguments remove {flags} ...(files)
 
 Flags:
   -h, --help: Display the help message for this command
@@ -896,7 +888,7 @@ mod fetch {
     use super::run;
 
     fn fetch(args: &[&str]) -> super::Run {
-        run("fetch", "fetch", args)
+        run("values", args)
     }
 
     /// Runs `fetch` and checks the exit code and stdout of a success.
@@ -1030,7 +1022,7 @@ mod fetch {
 Fetch a URL.
 
 Usage:
-  > fetch {flags} <url>
+  > values {flags} <url>
 
 Flags:
   -h, --help: Display the help message for this command
@@ -1061,7 +1053,7 @@ mod clashing {
     #[test]
     fn an_invalid_tree_panics_with_every_problem_and_exit_101() {
         for args in [&[][..], &["get"], &["--help"]] {
-            let r = run("clashing", "clashing", args);
+            let r = run("clashing", args);
             assert_eq!((r.code, r.stdout.as_str()), (101, ""), "{args:?}");
             assert!(r.stderr.contains("invalid command tree:\n"), "{}", r.stderr);
             assert!(

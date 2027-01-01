@@ -465,15 +465,15 @@ Run one and read its header, which shows the full help and error output:
 
 ```text
 cargo run --example hello
-cargo run --example copy
-cargo run --example fetch
-cargo run --example todo
-cargo run --example deploy
-cargo run --example serve
+cargo run --example flags_and_arguments
+cargo run --example values
+cargo run --example nushell_style
+cargo run --example global_flags
+cargo run --example env_vars
 ```
 
-Each example is named after the binary whose signature it shows; `copy` (a single file copy)
-represents the `flags_and_arguments.rs` example, which also demonstrates the subcommands it contains.
+Each example is named after the feature it shows; `flags_and_arguments.rs` (a single file copy)
+also demonstrates the subcommands it contains.
 
 ## More
 
