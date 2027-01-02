@@ -5,10 +5,12 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::help::{render_help, render_usage_error, render_version};
+use crate::help::{render_help, render_version};
 use crate::output::{CommandError, GlueError};
-use crate::parse::{Outcome, Raw, parse_with_globals};
+use crate::parse::{Outcome, Raw, UsageError, parse_with_globals};
+use crate::report::{render_command_error, render_usage_error};
 use crate::spec::{CommandSpec, ParamSpec, Registration};
+use crate::style::Style;
 use crate::tree::Node;
 
 /// A closed pipe (`| head`) is not an error for defcmd's own output.
@@ -38,10 +40,21 @@ fn usage_error(
     err: &mut dyn Write,
     spec: &CommandSpec,
     program: &str,
-    message: &str,
+    e: &UsageError,
     inherited: &[&ParamSpec],
+    style: Style,
 ) -> ExitCode {
-    emit(err, &render_usage_error(spec, program, message, inherited));
+    emit(
+        err,
+        &render_usage_error(
+            style,
+            spec,
+            program,
+            &e.to_string(),
+            inherited,
+            e.shows_usage(),
+        ),
+    );
     ExitCode::from(2)
 }
 
@@ -56,12 +69,19 @@ pub(crate) fn run_registrations(
     args: &[OsString],
     out: &mut dyn Write,
     err: &mut dyn Write,
+    style: Style,
 ) -> Result<ExitCode, CommandError> {
     // Clashes between commands only show at run time, so check on every start-up.
     crate::validate::check_registrations(registrations);
     let program = program_name(args.first());
     let Some(tree) = Node::build(registrations) else {
-        emit(err, "Error: no root command is registered\n");
+        emit(
+            err,
+            &format!(
+                "{}\n",
+                render_command_error(style, "no root command is registered", &[], &[], None)
+            ),
+        );
         return Ok(ExitCode::from(1));
     };
 
@@ -102,7 +122,7 @@ pub(crate) fn run_registrations(
                 return match (reg.run)(&parsed, err) {
                     Ok(code) => Ok(code),
                     Err(GlueError::Usage(e)) => {
-                        Ok(usage_error(err, spec, &program, &e.to_string(), &extra))
+                        Ok(usage_error(err, spec, &program, &e, &extra, style))
                     }
                     Err(GlueError::Command(e)) => Err(e),
                 };
@@ -111,7 +131,7 @@ pub(crate) fn run_registrations(
                 node = &node.children[index];
                 rest = after;
             }
-            Err(e) => return Ok(usage_error(err, spec, &program, &e.to_string(), &extra)),
+            Err(e) => return Ok(usage_error(err, spec, &program, &e, &extra, style)),
         }
     }
 }
@@ -157,19 +177,14 @@ pub(crate) fn main_with_bin_name(
         .install();
 
     let args = apply_bin_name(std::env::args_os().collect(), bin_name);
-    let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
-    let result = run_registrations(
-        &registrations,
-        &args,
-        &mut std::io::stdout(),
-        &mut std::io::stderr(),
-    );
+    let style = Style::detect(&std::io::stderr());
+    let result = run_all(&args, &mut std::io::stdout(), &mut std::io::stderr(), style);
     // Intercept before `Termination` sees it: a custom `Termination` impl on the error type is
     // not consulted when `main` returns a `Result`, so the exit code has to be returned as `Ok`.
     #[cfg(feature = "errors")]
     if let Err(e) = &result {
         if e.defcmd_error().is_some() {
-            return Ok(report_command_error(&mut std::io::stderr(), e));
+            return Ok(report_command_error(&mut std::io::stderr(), style, e));
         }
     }
     result
@@ -180,12 +195,14 @@ pub(crate) fn main_with_bin_name(
 /// `Termination` would, exit 1.
 ///
 /// [`crate::Error`]: crate::Error
-fn report_command_error(err: &mut dyn Write, e: &CommandError) -> ExitCode {
+fn report_command_error(err: &mut dyn Write, style: Style, e: &CommandError) -> ExitCode {
     #[cfg(feature = "errors")]
     if let Some(defcmd_err) = e.defcmd_error() {
-        emit(err, &format!("{}\n", defcmd_err.render()));
+        emit(err, &format!("{}\n", defcmd_err.render(style)));
         return ExitCode::from(defcmd_err.exit_status());
     }
+    #[cfg(not(feature = "errors"))]
+    let _ = style;
     emit(err, &format!("Error: {e:?}\n"));
     ExitCode::FAILURE
 }
@@ -193,28 +210,46 @@ fn report_command_error(err: &mut dyn Write, e: &CommandError) -> ExitCode {
 /// Like [`try_run`], but writes defcmd's own output (help, version, usage errors) to `out` and
 /// `err`. A command's `Err` is reported the way `main` would report it, so the returned code is
 /// the one the program exits with.
+///
+/// Plain by construction: the output goes to the caller's buffers, so the result is the same
+/// under any launcher.
 pub fn try_run_with<I, S>(args: I, out: &mut dyn Write, err: &mut dyn Write) -> ExitCode
 where
     I: IntoIterator<Item = S>,
     S: Into<OsString>,
 {
     let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
-    let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
-    match run_registrations(&registrations, &args, out, err) {
+    match run_all(&args, out, err, Style::plain()) {
         Ok(code) => code,
-        Err(e) => report_command_error(err, &e),
+        Err(e) => report_command_error(err, Style::plain(), &e),
     }
 }
 
 /// Parses `args` (the first item is the program name) and runs the matching command, returning
-/// the exit code instead of exiting. Uses the real stdout and stderr. A command's `Err` is
-/// reported the way `main` would: `Error:` with the error's `Debug`, exit 1.
+/// the exit code instead of exiting. Uses the real stdout and stderr, coloured when stderr is a
+/// terminal. A command's `Err` is reported the way `main` would, with its exit code.
 pub fn try_run<I, S>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = S>,
     S: Into<OsString>,
 {
-    try_run_with(args, &mut std::io::stdout(), &mut std::io::stderr())
+    let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    let style = Style::detect(&std::io::stderr());
+    match run_all(&args, &mut std::io::stdout(), &mut std::io::stderr(), style) {
+        Ok(code) => code,
+        Err(e) => report_command_error(&mut std::io::stderr(), style, &e),
+    }
+}
+
+/// Runs whatever the registry holds for `args`: the shared body of the entry points above.
+fn run_all(
+    args: &[OsString],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    style: Style,
+) -> Result<ExitCode, CommandError> {
+    let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
+    run_registrations(&registrations, args, out, err, style)
 }
 
 #[cfg(test)]
@@ -259,7 +294,7 @@ mod tests {
     fn glue_defcmd_error(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         Err(GlueError::Command(CommandError::new(
             crate::Error::msg("could not open repo")
-                .hint("run gitkeeper init first")
+                .tip("run gitkeeper init first")
                 .exit_code(3),
         )))
     }
@@ -299,14 +334,14 @@ mod tests {
     fn an_invalid_tree_panics_before_anything_runs() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let args = [OsString::from("prog")];
-        let _ = run_registrations(&[&OK, &NEVER], &args, &mut out, &mut err);
+        let _ = run_registrations(&[&OK, &NEVER], &args, &mut out, &mut err, Style::plain());
     }
 
     /// Like [`try_run_with`]'s collapse: what a generated `main` would do with the `Err`.
     fn collapse(result: Result<ExitCode, CommandError>, err: &mut dyn Write) -> ExitCode {
         match result {
             Ok(code) => code,
-            Err(e) => report_command_error(err, &e),
+            Err(e) => report_command_error(err, Style::plain(), &e),
         }
     }
 
@@ -314,7 +349,7 @@ mod tests {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let code = collapse(
-            run_registrations(&[reg], &args, &mut out, &mut err),
+            run_registrations(&[reg], &args, &mut out, &mut err, Style::plain()),
             &mut err,
         );
         (
@@ -355,8 +390,8 @@ mod tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "Error: missing required argument 'name'\n  \
-             help: Usage: hello {flags} <name>. Use `hello --help` for more information.\n"
+            "error: missing required argument 'name'\n\nUsage:\n  hello {flags} <name>\n\n\
+             For more information, try `hello --help`.\n"
         );
     }
 
@@ -365,7 +400,9 @@ mod tests {
         let (code, out, err) = run(&BAD_VALUE, &["hello", "x"]);
         assert_eq!(code, ExitCode::from(2));
         assert_eq!(out, "");
-        assert!(err.starts_with("Error: invalid value 'x' for 'name': expected int\n  help: "));
+        assert!(
+            err.starts_with("error: invalid value 'x' for 'name': expected int\n\nUsage:\n  hello")
+        );
     }
 
     #[test]
@@ -378,12 +415,15 @@ mod tests {
     fn a_missing_root_is_an_error() {
         let args = [OsString::from("hello")];
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = collapse(run_registrations(&[], &args, &mut out, &mut err), &mut err);
+        let code = collapse(
+            run_registrations(&[], &args, &mut out, &mut err, Style::plain()),
+            &mut err,
+        );
         assert_eq!(code, ExitCode::from(1));
         assert!(out.is_empty());
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "Error: no root command is registered\n"
+            "error: no root command is registered\n"
         );
     }
 
@@ -391,7 +431,7 @@ mod tests {
     fn a_command_error_is_returned_unprinted_with_its_debug() {
         let args = [OsString::from("hello"), OsString::from("World")];
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = run_registrations(&[&BOOM], &args, &mut out, &mut err);
+        let result = run_registrations(&[&BOOM], &args, &mut out, &mut err, Style::plain());
         let e = match result {
             Err(e) => e,
             Ok(code) => panic!("expected the error, got exit {code:?}"),
@@ -405,7 +445,7 @@ mod tests {
     fn collapse_reports_a_command_error_like_main_does() {
         let args = [OsString::from("hello"), OsString::from("World")];
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = run_registrations(&[&BOOM], &args, &mut out, &mut err);
+        let result = run_registrations(&[&BOOM], &args, &mut out, &mut err, Style::plain());
         let code = collapse(result, &mut err);
         assert_eq!(code, ExitCode::FAILURE);
         assert_eq!(String::from_utf8(err).unwrap(), "Error: \"boom\"\n");
@@ -416,13 +456,13 @@ mod tests {
     fn a_defcmd_error_is_rendered_by_defcmd() {
         let args = [OsString::from("hello"), OsString::from("World")];
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = run_registrations(&[&DEFCMD_BOOM], &args, &mut out, &mut err);
+        let result = run_registrations(&[&DEFCMD_BOOM], &args, &mut out, &mut err, Style::plain());
         let code = collapse(result, &mut err);
         assert_eq!(code, ExitCode::from(3));
         assert!(out.is_empty());
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "could not open repo\nhint: run gitkeeper init first\n"
+            "error: could not open repo\n\n  tip: run gitkeeper init first\n"
         );
     }
 
@@ -431,12 +471,12 @@ mod tests {
     fn a_defcmd_error_falls_back_to_its_debug_without_the_feature() {
         let args = [OsString::from("hello"), OsString::from("World")];
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let result = run_registrations(&[&DEFCMD_BOOM], &args, &mut out, &mut err);
+        let result = run_registrations(&[&DEFCMD_BOOM], &args, &mut out, &mut err, Style::plain());
         let code = collapse(result, &mut err);
         assert_eq!(code, ExitCode::FAILURE);
         assert_eq!(
             String::from_utf8(err).unwrap(),
-            "Error: could not open repo\nhint: run gitkeeper init first\n"
+            "Error: error: could not open repo\n\n  tip: run gitkeeper init first\n"
         );
     }
 
@@ -455,7 +495,7 @@ mod tests {
         let run_closed = |args: &[&str]| {
             let args: Vec<OsString> = args.iter().map(OsString::from).collect();
             collapse(
-                run_registrations(&[&NEVER], &args, &mut Closed, &mut Closed),
+                run_registrations(&[&NEVER], &args, &mut Closed, &mut Closed, Style::plain()),
                 &mut Closed,
             )
         };
@@ -611,7 +651,7 @@ mod dispatch_tests {
     fn run(regs: &[&Registration], args: &[&str]) -> (ExitCode, String, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_registrations(regs, &args, &mut out, &mut err)
+        let code = run_registrations(regs, &args, &mut out, &mut err, Style::plain())
             .expect("no command error in this tree");
         (
             code,
@@ -649,8 +689,8 @@ mod dispatch_tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "Error: unexpected argument 'nosuch'\n  \
-             help: Usage: conf. Use `conf --help` for more information.\n"
+            "error: unexpected argument 'nosuch'\n\nUsage:\n  conf\n\n\
+             For more information, try `conf --help`.\n"
         );
     }
 
@@ -664,7 +704,7 @@ mod dispatch_tests {
         let (code, _, err) = run(regs, &["hi", "--loud", "list"]);
         assert_eq!(code, ExitCode::from(2));
         assert!(
-            err.starts_with("Error: flag '--loud' has no effect before the subcommand 'list'\n"),
+            err.starts_with("error: flag '--loud' has no effect before the subcommand 'list'\n"),
             "{err}"
         );
     }
@@ -676,14 +716,14 @@ mod dispatch_tests {
         assert_eq!(out, "");
         assert_eq!(
             err,
-            "Error: missing required argument 'key'\n  \
-             help: Usage: conf get <file> <key>. Use `conf get --help` for more information.\n"
+            "error: missing required argument 'key'\n\nUsage:\n  conf get <file> <key>\n\n\
+             For more information, try `conf get --help`.\n"
         );
         let (_, _, err) = conf(&["conf", "get", "a", "b", "extra"]);
         assert_eq!(
             err,
-            "Error: unexpected argument 'extra'\n  \
-             help: Usage: conf get <file> <key>. Use `conf get --help` for more information.\n"
+            "error: unexpected argument 'extra'\n\nUsage:\n  conf get <file> <key>\n\n\
+             For more information, try `conf get --help`.\n"
         );
     }
 
@@ -714,7 +754,7 @@ mod dispatch_tests {
         assert_eq!((code, out.as_str()), (ExitCode::SUCCESS, "conf 1.0.0\n"));
         let (code, _, err) = conf(&["conf", "get", "--version"]);
         assert_eq!(code, ExitCode::from(2));
-        assert!(err.starts_with("Error: unknown flag '--version'"), "{err}");
+        assert!(err.starts_with("error: unknown flag '--version'"), "{err}");
     }
 
     static REMOTE_ADD: CommandSpec = CommandSpec {
@@ -769,10 +809,10 @@ Flags:
         assert_eq!(code, ExitCode::from(2));
         assert_eq!(out, "");
         assert!(
-            err.starts_with("Error: unexpected argument 'nosuch'\n"),
+            err.starts_with("error: unexpected argument 'nosuch'\n"),
             "{err}"
         );
-        assert!(err.contains("Usage: conf remote."), "{err}");
+        assert!(err.contains("Usage:\n  conf remote"), "{err}");
     }
 
     #[test]
@@ -832,10 +872,10 @@ Flags:
         assert_eq!(code, ExitCode::from(2));
         assert_eq!(out, "");
         assert!(
-            err.starts_with("Error: flag '--verbose' has no effect before the subcommand 'list'\n"),
+            err.starts_with("error: flag '--verbose' has no effect before the subcommand 'list'\n"),
             "{err}"
         );
-        assert!(err.contains("Usage: todo {flags}"), "{err}");
+        assert!(err.contains("Usage:\n  todo {flags}"), "{err}");
         assert!(!err.contains("ran"), "{err}");
     }
 
@@ -844,10 +884,10 @@ Flags:
         let (code, _, err) = todo(&["todo", "list", "--verbose"]);
         assert_eq!(code, ExitCode::from(2));
         assert!(
-            err.starts_with("Error: unknown flag '--verbose'\n"),
+            err.starts_with("error: unknown flag '--verbose'\n"),
             "{err}"
         );
-        assert!(err.contains("Usage: todo list {flags}"), "{err}");
+        assert!(err.contains("Usage:\n  todo list {flags}"), "{err}");
         assert!(!err.contains("ran"), "{err}");
     }
 
@@ -863,7 +903,7 @@ Flags:
         let (code, _, err) = todo(&["todo", "--", "list"]);
         assert_eq!(code, ExitCode::from(2));
         assert!(
-            err.starts_with("Error: unexpected argument 'list'\n"),
+            err.starts_with("error: unexpected argument 'list'\n"),
             "{err}"
         );
         assert!(!err.contains("ran"), "{err}");
@@ -1113,8 +1153,14 @@ mod global_dispatch_tests {
     fn app(args: &[&str]) -> (ExitCode, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run_registrations(&[&R_ROOT, &R_LIST, &R_PLAIN], &args, &mut out, &mut err)
-            .expect("no command error in this tree");
+        let code = run_registrations(
+            &[&R_ROOT, &R_LIST, &R_PLAIN],
+            &args,
+            &mut out,
+            &mut err,
+            Style::plain(),
+        )
+        .expect("no command error in this tree");
         assert!(out.is_empty());
         (code, String::from_utf8(err).unwrap())
     }
@@ -1156,9 +1202,9 @@ mod global_dispatch_tests {
         let (code, err) = app(&["app", "list", "x", "--verbose=maybe"]);
         assert_eq!(code, ExitCode::from(2));
         assert!(
-            err.starts_with("Error: invalid value 'maybe' for '--verbose': expected bool\n"),
+            err.starts_with("error: invalid value 'maybe' for '--verbose': expected bool\n"),
             "{err}"
         );
-        assert!(err.contains("Usage: app list {flags} <name>"), "{err}");
+        assert!(err.contains("Usage:\n  app list {flags} <name>"), "{err}");
     }
 }

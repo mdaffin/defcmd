@@ -14,6 +14,7 @@ use crate::value::{ArgError, FromArg};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageError {
     message: String,
+    show_usage: bool,
 }
 
 impl UsageError {
@@ -21,7 +22,19 @@ impl UsageError {
     pub fn new(message: impl fmt::Display) -> Self {
         UsageError {
             message: message.to_string(),
+            show_usage: true,
         }
+    }
+
+    /// The error is self-contained: its message names the problem, so the footer keeps only the
+    /// `--help` pointer, without the usage line.
+    pub(crate) fn without_usage(mut self) -> Self {
+        self.show_usage = false;
+        self
+    }
+
+    pub(crate) fn shows_usage(&self) -> bool {
+        self.show_usage
     }
 }
 
@@ -405,7 +418,12 @@ pub(crate) fn parse_with_globals(
                             },
                             None => {
                                 pending.get_or_insert_with(|| {
-                                    UsageError::new(format!("flag '{shown}' is missing its value"))
+                                    UsageError::new(format!(
+                                        "a value is required for '{} <{}>' but none was supplied",
+                                        shown,
+                                        (param.type_name)()
+                                    ))
+                                    .without_usage()
                                 });
                             }
                         }
@@ -604,6 +622,12 @@ mod tests {
 
     fn no_child(_: &OsStr) -> Option<usize> {
         None
+    }
+
+    #[test]
+    fn usage_errors_show_the_usage_line_unless_self_contained() {
+        assert!(UsageError::new("oops").shows_usage());
+        assert!(!UsageError::new("oops").without_usage().shows_usage());
     }
 
     fn run(spec: &'static CommandSpec, a: &[&str]) -> Result<Outcome, UsageError> {
@@ -1212,10 +1236,16 @@ mod tests {
     fn value_flag_without_a_value_is_an_error() {
         assert_eq!(
             build_err(&["t", "--jobs"]),
-            "flag '--jobs' is missing its value"
+            "a value is required for '--jobs <string>' but none was supplied"
         );
-        assert_eq!(build_err(&["t", "-j"]), "flag '-j' is missing its value");
-        assert_eq!(build_err(&["--name"]), "flag '--name' is missing its value");
+        assert_eq!(
+            build_err(&["t", "-j"]),
+            "a value is required for '-j <string>' but none was supplied"
+        );
+        assert_eq!(
+            build_err(&["--name"]),
+            "a value is required for '--name <string>' but none was supplied"
+        );
     }
 
     #[test]
@@ -1591,7 +1621,7 @@ mod flag_form_tests {
     fn a_bundle_with_a_missing_value_or_unknown_letter() {
         assert_eq!(
             bun(&["x", "-rj"]).unwrap_err(),
-            "flag '-j' is missing its value"
+            "a value is required for '-j <string>' but none was supplied"
         );
         assert_eq!(bun(&["x", "-rq"]).unwrap_err(), "unknown flag '-q'");
         assert_eq!(bun(&["x", "-qr"]).unwrap_err(), "unknown flag '-q'");
@@ -1651,8 +1681,14 @@ mod flag_form_tests {
         let p = parsed(&["a", "--jobs", "--force"]);
         assert_eq!(p.get_opt::<String>(2).unwrap().as_deref(), Some("--force"));
         assert_eq!(p.raw[3], Raw::Absent);
-        assert_eq!(err(&["a", "--jobs"]), "flag '--jobs' is missing its value");
-        assert_eq!(err(&["a", "-j"]), "flag '-j' is missing its value");
+        assert_eq!(
+            err(&["a", "--jobs"]),
+            "a value is required for '--jobs <string>' but none was supplied"
+        );
+        assert_eq!(
+            err(&["a", "-j"]),
+            "a value is required for '-j <string>' but none was supplied"
+        );
     }
 
     #[test]
@@ -1843,7 +1879,7 @@ mod global_tests {
         assert_eq!(values(&s[3]), ["false"]);
         assert_eq!(
             err(&PLAIN, &["x", "--jobs"], &mut store()),
-            "flag '--jobs' is missing its value"
+            "a value is required for '--jobs <string>' but none was supplied"
         );
         assert_eq!(
             err(&PLAIN, &["x", "--verbose=yes"], &mut store()),

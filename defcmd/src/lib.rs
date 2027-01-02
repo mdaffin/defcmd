@@ -96,12 +96,13 @@
 //! A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with a `Debug`
 //! error (see [`Output`]). An `Err` is returned to the generated `fn main` unprinted, so the
 //! error's own `Debug` reports it — `anyhow` shows its chain, `color-eyre` runs its hook — and
-//! the exit code is 1, exactly like any `Result` from `fn main`. A usage error prints an
-//! `Error:` line and a `help:` line to stderr and exits 2. `--help` and `--version` exit 0.
+//! the exit code is 1, exactly like any `Result` from `fn main`. A usage error prints a sectioned
+//! `error:` report — the usage line and a `--help` pointer — to stderr and exits 2. `--help` and
+//! `--version` exit 0.
 //!
-//! The default `errors` feature makes defcmd report a returned [`Error`] itself: the message,
-//! the `Caused by:` chain, the `hint:` line and the error's own exit code go to stderr with no
-//! prefix. [`Error`] converts from any `std::error::Error` with its `source()` chain intact, so
+//! The default `errors` feature makes defcmd report a returned [`Error`] itself: the `error:`
+//! header, the `Caused by:` chain, the `tip:` lines and any footer, and the error's own exit code
+//! go to stderr. [`Error`] converts from any `std::error::Error` with its `source()` chain intact, so
 //! `?` on a thiserror error keeps the chain, and [`bail`] is `Err(Error::msg(format!(..)))`.
 //! `Error`'s `Debug` is its rendered form, so a program built without the feature still prints
 //! something sensible through `Termination`, exit 1. `Error` does not implement
@@ -148,8 +149,10 @@ mod error;
 mod help;
 mod output;
 mod parse;
+mod report;
 mod run;
 mod spec;
+mod style;
 #[cfg(test)]
 mod test_util;
 mod tree;

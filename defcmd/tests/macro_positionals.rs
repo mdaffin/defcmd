@@ -98,7 +98,7 @@ fn usage_error(args: &[&str], message: &str) {
     assert_eq!(code, ExitCode::from(2), "{args:?}");
     assert_eq!(out, "");
     assert!(
-        err.starts_with(&format!("Error: {message}\n")),
+        err.starts_with(&format!("error: {message}\n")),
         "{args:?}: {err}"
     );
 }
