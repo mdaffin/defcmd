@@ -128,8 +128,11 @@ pub(crate) fn apply_bin_name(mut args: Vec<OsString>, bin_name: Option<&str>) ->
     args
 }
 
-/// What the generated `fn main` calls. The result is returned, so `main`'s `Termination` reports
-/// a command's error with its `Debug` and exit 1.
+/// What the generated `fn main` calls. With the `errors` feature on, a returned
+/// [`crate::Error`] is rendered here, and its exit code honoured; any other error is returned,
+/// so `main`'s `Termination` reports it with its `Debug` and exit 1.
+///
+/// [`crate::Error`]: crate::Error
 pub(crate) fn main_with_bin_name(
     bin_name: Option<&'static str>,
     version: Option<&'static str>,
@@ -155,17 +158,36 @@ pub(crate) fn main_with_bin_name(
 
     let args = apply_bin_name(std::env::args_os().collect(), bin_name);
     let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
-    run_registrations(
+    let result = run_registrations(
         &registrations,
         &args,
         &mut std::io::stdout(),
         &mut std::io::stderr(),
-    )
+    );
+    // Intercept before `Termination` sees it: a custom `Termination` impl on the error type is
+    // not consulted when `main` returns a `Result`, so the exit code has to be returned as `Ok`.
+    #[cfg(feature = "errors")]
+    if let Err(e) = &result {
+        if e.defcmd_error().is_some() {
+            return Ok(report_command_error(&mut std::io::stderr(), e));
+        }
+    }
+    result
 }
 
-/// Reports a command error the way `Termination` would.
-fn report_command_error(err: &mut dyn Write, e: &CommandError) {
+/// Reports a command error as the program would exit: a [`crate::Error`] rendered by defcmd,
+/// with its exit code (the `errors` feature, on by default); anything else the way
+/// `Termination` would, exit 1.
+///
+/// [`crate::Error`]: crate::Error
+fn report_command_error(err: &mut dyn Write, e: &CommandError) -> ExitCode {
+    #[cfg(feature = "errors")]
+    if let Some(defcmd_err) = e.defcmd_error() {
+        emit(err, &format!("{}\n", defcmd_err.render()));
+        return ExitCode::from(defcmd_err.exit_status());
+    }
     emit(err, &format!("Error: {e:?}\n"));
+    ExitCode::FAILURE
 }
 
 /// Like [`try_run`], but writes defcmd's own output (help, version, usage errors) to `out` and
@@ -180,10 +202,7 @@ where
     let registrations: Vec<&Registration> = inventory::iter::<Registration>.into_iter().collect();
     match run_registrations(&registrations, &args, out, err) {
         Ok(code) => code,
-        Err(e) => {
-            report_command_error(err, &e);
-            ExitCode::FAILURE
-        }
+        Err(e) => report_command_error(err, &e),
     }
 }
 
@@ -237,6 +256,14 @@ mod tests {
         Err(GlueError::Command(CommandError::new(String::from("boom"))))
     }
 
+    fn glue_defcmd_error(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
+        Err(GlueError::Command(CommandError::new(
+            crate::Error::msg("could not open repo")
+                .hint("run gitkeeper init first")
+                .exit_code(3),
+        )))
+    }
+
     fn glue_unreachable(_: &Parsed, _: &mut dyn Write) -> Result<ExitCode, GlueError> {
         panic!("the command must not run");
     }
@@ -261,6 +288,11 @@ mod tests {
         spec: &HELLO,
         run: glue_command_error,
     };
+    static DEFCMD_BOOM: Registration = Registration {
+        location: crate::spec::Location::UNKNOWN,
+        spec: &HELLO,
+        run: glue_defcmd_error,
+    };
 
     #[test]
     #[should_panic(expected = "invalid command tree:\n  - more than one root command (2)")]
@@ -274,10 +306,7 @@ mod tests {
     fn collapse(result: Result<ExitCode, CommandError>, err: &mut dyn Write) -> ExitCode {
         match result {
             Ok(code) => code,
-            Err(e) => {
-                report_command_error(err, &e);
-                ExitCode::FAILURE
-            }
+            Err(e) => report_command_error(err, &e),
         }
     }
 
@@ -380,6 +409,35 @@ mod tests {
         let code = collapse(result, &mut err);
         assert_eq!(code, ExitCode::FAILURE);
         assert_eq!(String::from_utf8(err).unwrap(), "Error: \"boom\"\n");
+    }
+
+    #[cfg(feature = "errors")]
+    #[test]
+    fn a_defcmd_error_is_rendered_by_defcmd() {
+        let args = [OsString::from("hello"), OsString::from("World")];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = run_registrations(&[&DEFCMD_BOOM], &args, &mut out, &mut err);
+        let code = collapse(result, &mut err);
+        assert_eq!(code, ExitCode::from(3));
+        assert!(out.is_empty());
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "could not open repo\nhint: run gitkeeper init first\n"
+        );
+    }
+
+    #[cfg(not(feature = "errors"))]
+    #[test]
+    fn a_defcmd_error_falls_back_to_its_debug_without_the_feature() {
+        let args = [OsString::from("hello"), OsString::from("World")];
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let result = run_registrations(&[&DEFCMD_BOOM], &args, &mut out, &mut err);
+        let code = collapse(result, &mut err);
+        assert_eq!(code, ExitCode::FAILURE);
+        assert_eq!(
+            String::from_utf8(err).unwrap(),
+            "Error: could not open repo\nhint: run gitkeeper init first\n"
+        );
     }
 
     struct Closed;

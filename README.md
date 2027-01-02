@@ -62,6 +62,8 @@ The doc comment on a command is its help text; the doc comment on each parameter
   environment; the command line wins over the env var, the env var over `#[default]`.
 - **Exit codes.** A command returns `()`, [`std::process::ExitCode`], or a `Result` with a `Debug`
   error. `Err` reaches `main` and exits 1, usage errors exit 2, `--help`/`--version` exit 0.
+- **Error reporting.** The default `errors` feature lets defcmd render a returned `defcmd::Error`
+  itself: message, `Caused by:` chain, `hint:` line and exit code, with no prefix.
 - **Testing.** `try_run`/`try_run_with` run the registered commands from an explicit argument list
   and return the exit code; `check` validates the whole tree once.
 
@@ -404,6 +406,12 @@ exit code is 1, exactly like any `Result` from `main`: `anyhow::Error` shows its
 `color-eyre` runs its hook, and `String`, `Box<dyn std::error::Error>` and friends work without
 glue. Usage errors print an `Error:` line and a `help:` line to stderr and exit 2.
 
+The default `errors` feature makes defcmd report a returned `defcmd::Error` itself: the message,
+the `Caused by:` chain, the `hint:` line and the error's own exit code go to stderr with no
+prefix. Any `std::error::Error` converts into it with `?`, keeping its message and chain, and
+`bail!` is `Err(Error::msg(format!(..)))`. Without the feature, `Error`'s `Debug` is its rendered
+form, so `Termination` still prints something sensible, exit 1.
+
 A command that wants its own codes returns `ExitCode` or `Result<ExitCode, E>`. Nothing in a
 command body is expected to call `std::process::exit`.
 
@@ -420,7 +428,7 @@ both features, color-eyre's hook replaces human-panic's.
 | --------------- | ------------------------------------------------------------------------------------------- |
 | `()`            | exit 0                                                                                      |
 | `ExitCode`      | exit with that code, nothing printed                                                        |
-| `Result<T, E>`  | `T` is any of these, `E: Debug`; `Err` reaches `main`, which prints its `Debug` and exits 1 |
+| `Result<T, E>`  | `T` is any of these, `E: Debug`; `Err` reaches `main`, which prints its `Debug` and exits 1 — unless it is a `defcmd::Error`, which defcmd renders with its own exit code |
 
 Exit codes used by defcmd itself: `0` for success and `--help`/`--version` (written to stdout),
 `1` when the command returned `Err`, and `2` for a usage error (written to stderr).
