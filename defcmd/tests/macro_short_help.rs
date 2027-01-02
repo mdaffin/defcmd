@@ -56,5 +56,8 @@ fn the_user_short_flags_take_their_own_meaning() {
     assert_eq!(out, "");
     let (code, _, err) = run(&["app", "-h"]);
     assert_eq!(code, ExitCode::from(2));
-    assert!(err.contains("flag '-h' is missing its value"), "{err}");
+    assert!(
+        err.contains("a value is required for '-h <string>' but none was supplied"),
+        "{err}"
+    );
 }

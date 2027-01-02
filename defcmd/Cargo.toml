@@ -20,7 +20,7 @@ human-panic = { version = "2.0.5", optional = true }
 
 [features]
 default = ["human-panic", "errors"]
-# defcmd renders a returned `defcmd::Error` itself: message, cause chain, hint, exit code.
+# defcmd renders a returned `defcmd::Error` itself: message, cause chain, tips, footer, exit code.
 # Without it, any `Err` still reports through `Termination` with its `Debug`, exit 1.
 errors = []
 # The generated `main` installs color-eyre's handler (and panic hook) once, so eyre-based

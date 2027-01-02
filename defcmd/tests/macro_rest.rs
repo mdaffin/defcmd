@@ -105,7 +105,7 @@ fn a_required_rest_needs_at_least_one_argument() {
     assert_eq!(code, ExitCode::from(2));
     assert_eq!(out, "");
     assert!(
-        err.starts_with("Error: missing required argument 'args'\n"),
+        err.starts_with("error: missing required argument 'args'\n"),
         "{err}"
     );
     assert_eq!(ran(), Vec::<String>::new());
@@ -148,7 +148,7 @@ fn the_first_word_is_still_parsed_normally() {
     let (code, out, err) = run(&["app", "both", "-x"]);
     assert_eq!(code, ExitCode::from(2));
     assert_eq!(out, "");
-    assert!(err.starts_with("Error: unknown flag '-x'\n"), "{err}");
+    assert!(err.starts_with("error: unknown flag '-x'\n"), "{err}");
     assert_eq!(ran(), Vec::<String>::new());
 }
 

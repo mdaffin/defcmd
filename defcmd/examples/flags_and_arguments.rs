@@ -26,7 +26,7 @@
 //! $ copy -5                         # exit 2: unknown flag `-5` (use `copy -- -5`)
 //! $ copy a.txt --jobs -1            # exit 2: bad value (`-1` is taken as the value)
 //! $ copy a.txt --jobs --force       # exit 2: bad value (`--force` is taken as the value)
-//! $ copy a.txt --jobs               # exit 2: `--jobs` is missing its value
+//! $ copy a.txt --jobs               # exit 2: `--jobs` needs a value
 //!
 //! # Repeated, negatable and tri-state flags
 //! $ copy a.txt -x '*.tmp' -x '*.bak' # a `Vec` flag collects every occurrence

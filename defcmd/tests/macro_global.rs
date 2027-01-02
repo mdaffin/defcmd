@@ -114,7 +114,7 @@ fn a_root_flag_that_is_not_global_cannot_come_before_a_command() {
     let (code, _, err) = run(&["app", "--local", "list", "refused"]);
     assert_eq!(code, ExitCode::from(2));
     assert!(
-        err.starts_with("Error: flag '--local' has no effect before the subcommand 'list'\n"),
+        err.starts_with("error: flag '--local' has no effect before the subcommand 'list'\n"),
         "{err}"
     );
     assert!(!was_seen("list refused false []"));

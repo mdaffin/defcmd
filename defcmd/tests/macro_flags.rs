@@ -85,7 +85,7 @@ fn usage_error(args: &[&str], message: &str) {
     assert_eq!(code, ExitCode::from(2), "{args:?}");
     assert_eq!(out, "");
     assert!(
-        err.starts_with(&format!("Error: {message}\n")),
+        err.starts_with(&format!("error: {message}\n")),
         "{args:?}: {err}"
     );
 }
@@ -163,7 +163,7 @@ fn bad_and_missing_values_are_usage_errors() {
     );
     usage_error(
         &["app", "build", "a", "-j"],
-        "flag '-j' is missing its value",
+        "a value is required for '-j <int>' but none was supplied",
     );
     usage_error(
         &["app", "build", "a", "-j8"],

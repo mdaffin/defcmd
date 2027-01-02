@@ -97,8 +97,8 @@ fn missing_positional_is_a_usage_error() {
     assert_eq!(out, "");
     assert_eq!(
         err,
-        "Error: missing required argument 'name'\n  \
-         help: Usage: hello {flags} <name>. Use `hello --help` for more information.\n"
+        "error: missing required argument 'name'\n\nUsage:\n  hello {flags} <name>\n\n\
+         For more information, try `hello --help`.\n"
     );
 }
 
@@ -106,7 +106,7 @@ fn missing_positional_is_a_usage_error() {
 fn unknown_flag_is_a_usage_error() {
     let (code, _, err) = run(&["hello", "Ada", "--nope"]);
     assert_eq!(code, ExitCode::from(2));
-    assert!(err.starts_with("Error: unknown flag '--nope'\n"));
+    assert!(err.starts_with("error: unknown flag '--nope'\n"));
 }
 
 #[test]

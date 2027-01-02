@@ -67,7 +67,7 @@ fn a_path_of_several_words_nests() {
     // `sync` takes no positional, so `all` is a subcommand of it; `all` needs its argument.
     assert_eq!(code, ExitCode::from(2));
     assert!(
-        err.starts_with("Error: missing required argument 'name'"),
+        err.starts_with("error: missing required argument 'name'"),
         "{err}"
     );
     let (code, _, err) = run(&["app", "sync", "all", "origin"]);

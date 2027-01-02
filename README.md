@@ -63,7 +63,7 @@ The doc comment on a command is its help text; the doc comment on each parameter
 - **Exit codes.** A command returns `()`, [`std::process::ExitCode`], or a `Result` with a `Debug`
   error. `Err` reaches `main` and exits 1, usage errors exit 2, `--help`/`--version` exit 0.
 - **Error reporting.** The default `errors` feature lets defcmd render a returned `defcmd::Error`
-  itself: message, `Caused by:` chain, `hint:` line and exit code, with no prefix.
+  itself: an `error:` header, `Caused by:` chain, `tip:` lines, an optional footer and the exit code.
 - **Testing.** `try_run`/`try_run_with` run the registered commands from an explicit argument list
   and return the exit code; `check` validates the whole tree once.
 
@@ -214,7 +214,7 @@ fn main(
 $ fetch https://example.com --timeout 1.5min --mode careful --cache 50%
 fetch https://example.com timeout=900000000ns mode=Careful cache=Some(Percent(50))
 $ fetch https://example.com --mode slow
-Error: invalid value 'slow' for '--mode': expected one of: fast, careful
+error: invalid value 'slow' for '--mode': expected one of: fast, careful
 ```
 
 Help shows a parameter's type as `<type>` — `<duration>`, `<fast|careful>` for the enum,
@@ -395,7 +395,7 @@ serving on port 9000 verbose=false
 $ PORT=9000 serve --port 3000
 serving on port 3000 verbose=false
 $ PORT=abc serve
-Error: invalid value 'abc' for '--port': expected int
+error: invalid value 'abc' for '--port': expected int
 ```
 
 ## Return values and exit codes
@@ -404,13 +404,20 @@ A command returns `()`, [`std::process::ExitCode`], or a `Result` of either with
 `Err(e)` reaches the generated `fn main` unprinted, so the error's own `Debug` reports it and the
 exit code is 1, exactly like any `Result` from `main`: `anyhow::Error` shows its whole chain,
 `color-eyre` runs its hook, and `String`, `Box<dyn std::error::Error>` and friends work without
-glue. Usage errors print an `Error:` line and a `help:` line to stderr and exit 2.
+glue. Usage errors print a sectioned report to stderr and exit 2: the `error:` line, the usage
+line and a `--help` pointer, in that order.
 
-The default `errors` feature makes defcmd report a returned `defcmd::Error` itself: the message,
-the `Caused by:` chain, the `hint:` line and the error's own exit code go to stderr with no
-prefix. Any `std::error::Error` converts into it with `?`, keeping its message and chain, and
+The default `errors` feature makes defcmd report a returned `defcmd::Error` itself: the `error:`
+header, the `Caused by:` chain, the `tip:` lines and any footer, with the error's own exit code.
+Any `std::error::Error` converts into it with `?`, keeping its message and chain, and
 `bail!` is `Err(Error::msg(format!(..)))`. Without the feature, `Error`'s `Debug` is its rendered
 form, so `Termination` still prints something sensible, exit 1.
+
+```text
+error: key `nope` not found in app.conf
+
+  tip: check the spelling of the key
+```
 
 A command that wants its own codes returns `ExitCode` or `Result<ExitCode, E>`. Nothing in a
 command body is expected to call `std::process::exit`.
@@ -461,7 +468,7 @@ fn a_missing_argument_is_reported() {
     assert_eq!(code, ExitCode::from(2));
     // A missing required argument is a usage error, written to stderr.
     let message = String::from_utf8(err).unwrap();
-    assert!(message.starts_with("Error: missing required argument 'file'"));
+    assert!(message.starts_with("error: missing required argument 'file'"));
 }
 ```
 

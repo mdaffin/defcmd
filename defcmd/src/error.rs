@@ -3,13 +3,13 @@
 use std::fmt::{self, Display};
 
 /// An error a command returns, with everything defcmd needs to report it: a message, a chain of
-/// causes, a hint, and an exit code.
+/// causes, tips, a footer, and an exit code.
 ///
 /// ```
 /// use defcmd::Error;
 ///
 /// let err = Error::msg("could not open repo")
-///     .hint("run gitkeeper init first")
+///     .tip("run gitkeeper init first")
 ///     .exit_code(3);
 /// ```
 ///
@@ -20,7 +20,8 @@ use std::fmt::{self, Display};
 pub struct Error {
     msg: String,
     causes: Vec<String>,
-    hint: Option<String>,
+    tips: Vec<String>,
+    footer: Option<String>,
     code: Option<u8>,
 }
 
@@ -30,7 +31,8 @@ impl Error {
         Error {
             msg: message.to_string(),
             causes: Vec::new(),
-            hint: None,
+            tips: Vec::new(),
+            footer: None,
             code: None,
         }
     }
@@ -43,10 +45,19 @@ impl Error {
         self
     }
 
-    /// Adds a hint, rendered as a `hint:` line after the chain.
+    /// Adds a tip, rendered as a `tip:` line after the chain. Repeatable: every tip gets its own
+    /// line, in order.
     #[must_use]
-    pub fn hint(mut self, hint: impl Display) -> Self {
-        self.hint = Some(hint.to_string());
+    pub fn tip(mut self, tip: impl Display) -> Self {
+        self.tips.push(tip.to_string());
+        self
+    }
+
+    /// Sets the app's own final block, rendered after the tips. Command errors get no automatic
+    /// footer: the app knows better what more information means.
+    #[must_use]
+    pub fn footer(mut self, footer: impl Display) -> Self {
+        self.footer = Some(footer.to_string());
         self
     }
 
@@ -57,21 +68,15 @@ impl Error {
         self
     }
 
-    /// The fully rendered form: message, cause chain, hint. No trailing newline.
-    pub(crate) fn render(&self) -> String {
-        let mut out = self.msg.clone();
-        if !self.causes.is_empty() {
-            out.push_str("\nCaused by:");
-            for cause in &self.causes {
-                out.push_str("\n    ");
-                out.push_str(cause);
-            }
-        }
-        if let Some(hint) = &self.hint {
-            out.push_str("\nhint: ");
-            out.push_str(hint);
-        }
-        out
+    /// The fully rendered form: message, cause chain, tips, footer. No trailing newline.
+    pub(crate) fn render(&self, style: crate::style::Style) -> String {
+        crate::report::render_command_error(
+            style,
+            &self.msg,
+            &self.causes,
+            &self.tips,
+            self.footer.as_deref(),
+        )
     }
 
     /// The process exit code: the error's own, or 1.
@@ -98,7 +103,8 @@ impl<E: std::error::Error + 'static> From<E> for Error {
         Error {
             msg: e.to_string(),
             causes: source_chain(&e),
-            hint: None,
+            tips: Vec::new(),
+            footer: None,
             code: None,
         }
     }
@@ -112,7 +118,7 @@ impl Display for Error {
 
 impl fmt::Debug for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.render())
+        f.write_str(&self.render(crate::style::Style::plain()))
     }
 }
 
@@ -135,6 +141,7 @@ macro_rules! bail {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::Style;
 
     /// Deterministic stand-in for a `std::error::Error` with a plain message.
     #[derive(Debug)]
@@ -166,17 +173,17 @@ mod tests {
     #[test]
     fn a_message_alone_renders_as_itself() {
         let err = Error::msg("could not open repo");
-        assert_eq!(err.render(), "could not open repo");
+        assert_eq!(err.render(Style::plain()), "error: could not open repo");
         assert_eq!(format!("{err}"), "could not open repo");
-        assert_eq!(format!("{err:?}"), "could not open repo");
+        assert_eq!(format!("{err:?}"), "error: could not open repo");
     }
 
     #[test]
     fn a_cause_renders_under_caused_by() {
         let err = Error::msg("could not open repo").cause(Simple("no such file"));
         assert_eq!(
-            err.render(),
-            "could not open repo\nCaused by:\n    no such file"
+            err.render(Style::plain()),
+            "error: could not open repo\n\nCaused by:\n    no such file"
         );
     }
 
@@ -184,26 +191,36 @@ mod tests {
     fn a_source_chain_follows_the_cause() {
         let err = Error::msg("load failed").cause(Outer(Simple("inner failed")));
         assert_eq!(
-            err.render(),
-            "load failed\nCaused by:\n    outer failed\n    inner failed"
+            err.render(Style::plain()),
+            "error: load failed\n\nCaused by:\n    outer failed\n    inner failed"
         );
     }
 
     #[test]
-    fn a_hint_renders_after_everything() {
-        let err = Error::msg("no repo").hint("run gitkeeper init first");
-        assert_eq!(err.render(), "no repo\nhint: run gitkeeper init first");
+    fn tips_render_after_everything_and_repeat() {
+        let err = Error::msg("no repo").tip("run gitkeeper init first");
+        assert_eq!(
+            err.render(Style::plain()),
+            "error: no repo\n\n  tip: run gitkeeper init first"
+        );
+        let err = err.tip("or clone one");
+        assert_eq!(
+            err.render(Style::plain()),
+            "error: no repo\n\n  tip: run gitkeeper init first\n  tip: or clone one"
+        );
     }
 
     #[test]
     fn the_whole_form_together() {
         let err = Error::msg("could not open repo")
             .cause(Simple("no such file"))
-            .hint("run gitkeeper init first")
+            .tip("run gitkeeper init first")
+            .footer("see the docs")
             .exit_code(3);
         assert_eq!(
-            err.render(),
-            "could not open repo\nCaused by:\n    no such file\nhint: run gitkeeper init first"
+            err.render(Style::plain()),
+            "error: could not open repo\n\nCaused by:\n    no such file\n\n  \
+             tip: run gitkeeper init first\n\nsee the docs"
         );
         assert_eq!(err.exit_status(), 3);
     }
@@ -222,9 +239,12 @@ mod tests {
     #[test]
     fn a_std_error_converts_with_its_chain_intact() {
         let err: Error = Outer(Simple("inner failed")).into();
-        assert_eq!(err.render(), "outer failed\nCaused by:\n    inner failed");
+        assert_eq!(
+            err.render(Style::plain()),
+            "error: outer failed\n\nCaused by:\n    inner failed"
+        );
         let err: Error = Simple("standalone").into();
-        assert_eq!(err.render(), "standalone");
+        assert_eq!(err.render(Style::plain()), "error: standalone");
     }
 
     #[test]
@@ -233,6 +253,9 @@ mod tests {
             bail!("no such command: {}", "frobnicate")
         }
         let err = inner().unwrap_err();
-        assert_eq!(err.render(), "no such command: frobnicate");
+        assert_eq!(
+            err.render(Style::plain()),
+            "error: no such command: frobnicate"
+        );
     }
 }

@@ -97,7 +97,7 @@ fn an_alias_replaces_only_the_last_word() {
     let (code, _, err) = run(&["app", "everything"]);
     assert_eq!(code, ExitCode::from(2));
     assert!(
-        err.starts_with("Error: unexpected argument 'everything'\n"),
+        err.starts_with("error: unexpected argument 'everything'\n"),
         "{err}"
     );
 }

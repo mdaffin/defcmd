@@ -123,8 +123,8 @@ Parameters:
         assert_eq!(r.stdout, "");
         assert_eq!(
             r.stderr,
-            "Error: missing required argument 'name'\n  \
-             help: Usage: hello {flags} <name>. Use `hello --help` for more information.\n"
+            "error: missing required argument 'name'\n\nUsage:\n  hello {flags} <name>\n\n\
+             For more information, try `hello --help`.\n"
         );
     }
 
@@ -133,7 +133,7 @@ Parameters:
         let r = hello(&["World", "--nope"]);
         assert_eq!(r.code, 2);
         assert!(
-            r.stderr.starts_with("Error: unknown flag '--nope'\n"),
+            r.stderr.starts_with("error: unknown flag '--nope'\n"),
             "{}",
             r.stderr
         );
@@ -144,7 +144,7 @@ Parameters:
         let r = hello(&["World", "again"]);
         assert_eq!(r.code, 2);
         assert!(
-            r.stderr.starts_with("Error: unexpected argument 'again'\n"),
+            r.stderr.starts_with("error: unexpected argument 'again'\n"),
             "{}",
             r.stderr
         );
@@ -236,7 +236,7 @@ mod errors {
         assert_eq!(
             r.stderr,
             format!(
-                "key `nope` not found in {}\nhint: check the spelling of the key\n",
+                "error: key `nope` not found in {}\n\n  tip: check the spelling of the key\n",
                 file.arg()
             )
         );
@@ -252,7 +252,7 @@ mod errors {
         assert_eq!(
             r.stderr,
             format!(
-                "Error: key `nope` not found in {}\nhint: check the spelling of the key\n",
+                "Error: error: key `nope` not found in {}\n\n  tip: check the spelling of the key\n",
                 file.arg()
             )
         );
@@ -292,8 +292,8 @@ mod errors {
         assert_eq!(r.stdout, "");
         assert_eq!(
             r.stderr,
-            "Error: missing required argument 'key'\n  \
-             help: Usage: error_handling get <file> <key>. Use `error_handling get --help` for more information.\n"
+            "error: missing required argument 'key'\n\nUsage:\n  error_handling get <file> <key>\n\
+             \nFor more information, try `error_handling get --help`.\n"
         );
     }
 
@@ -304,8 +304,8 @@ mod errors {
         assert_eq!(r.stdout, "");
         assert_eq!(
             r.stderr,
-            "Error: unexpected argument 'extra'\n  \
-             help: Usage: error_handling get <file> <key>. Use `error_handling get --help` for more information.\n"
+            "error: unexpected argument 'extra'\n\nUsage:\n  error_handling get <file> <key>\n\
+             \nFor more information, try `error_handling get --help`.\n"
         );
     }
 
@@ -379,7 +379,7 @@ mod todo {
         assert_eq!(r.code, 2, "{args:?}");
         assert_eq!(r.stdout, "", "{args:?}");
         assert!(
-            r.stderr.starts_with(&format!("Error: {message}\n")),
+            r.stderr.starts_with(&format!("error: {message}\n")),
             "{args:?}: {}",
             r.stderr
         );
@@ -565,13 +565,13 @@ mod deploy {
         assert_eq!((r.code, r.stdout.as_str()), (2, ""));
         assert!(
             r.stderr
-                .starts_with("Error: flag '--local' has no effect before the subcommand 'push'\n"),
+                .starts_with("error: flag '--local' has no effect before the subcommand 'push'\n"),
             "{}",
             r.stderr
         );
         let r = deploy(&["push", "api", "--local"]);
         assert_eq!(r.code, 2);
-        assert!(r.stderr.starts_with("Error: unknown flag '--local'\n"));
+        assert!(r.stderr.starts_with("error: unknown flag '--local'\n"));
     }
 
     #[test]
@@ -649,7 +649,7 @@ mod serve {
         assert_eq!((r.code, r.stdout.as_str()), (2, ""));
         assert!(
             r.stderr
-                .starts_with("Error: invalid value 'abc' for '--port': expected int\n"),
+                .starts_with("error: invalid value 'abc' for '--port': expected int\n"),
             "{}",
             r.stderr
         );
@@ -715,7 +715,7 @@ mod copy {
         assert_eq!(r.code, 2, "{args:?}");
         assert_eq!(r.stdout, "", "{args:?}");
         assert!(
-            r.stderr.starts_with(&format!("Error: {message}\n")),
+            r.stderr.starts_with(&format!("error: {message}\n")),
             "{args:?}: {}",
             r.stderr
         );
@@ -810,7 +810,10 @@ remove \"c.txt\" recursive=true force=false
             &["a.txt", "--jobs", "--force"],
             "invalid value '--force' for '--jobs': expected int",
         );
-        usage_error(&["a.txt", "--jobs"], "flag '--jobs' is missing its value");
+        usage_error(
+            &["a.txt", "--jobs"],
+            "a value is required for '--jobs <int>' but none was supplied",
+        );
     }
 
     #[test]
@@ -924,7 +927,7 @@ mod fetch {
         assert_eq!(r.code, 2, "{args:?}: {}", r.stderr);
         assert_eq!(r.stdout, "", "{args:?}");
         assert!(
-            r.stderr.starts_with(&format!("Error: {message}\n")),
+            r.stderr.starts_with(&format!("error: {message}\n")),
             "{args:?}: {}",
             r.stderr
         );

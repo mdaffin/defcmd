@@ -4,7 +4,7 @@
 //! $ conf                              # root returns `()`: prints a hint, exit 0
 //! $ conf check app.conf               # `Result<(), ConfigError>`: `?` just works
 //! $ conf get app.conf port            # `Result<(), defcmd::Error>`: defcmd renders it
-//! $ conf get app.conf nope            # message and hint, no `Error:` prefix        (exit 1)
+//! $ conf get app.conf nope            # `error:` line and a `tip:`, no bare `Error:` (exit 1)
 //! $ conf check missing.conf           # `Error: Read { .. }`: the error's own `Debug` (exit 1)
 //! $ conf has app.conf port            # `ExitCode`: silent, exit 0 if present, 1 if not
 //! $ conf get app.conf                 # usage error, printed by defcmd             (exit 2)
@@ -14,18 +14,27 @@
 //! The missing key of `get` prints, to stderr:
 //!
 //! ```text
-//! key `nope` not found in app.conf
-//! hint: check the spelling of the key
+//! error: key `nope` not found in app.conf
+//!
+//!   tip: check the spelling of the key
 //! ```
 //!
 //! The last two print, to stderr:
 //!
 //! ```text
-//! Error: missing required argument 'key'
-//!   help: Usage: conf get <file> <key>. Use `conf get --help` for more information.
+//! error: missing required argument 'key'
 //!
-//! Error: unexpected argument 'extra'
-//!   help: Usage: conf get <file> <key>. Use `conf get --help` for more information.
+//! Usage:
+//!   conf get <file> <key>
+//!
+//! For more information, try `conf get --help`.
+//!
+//! error: unexpected argument 'extra'
+//!
+//! Usage:
+//!   conf get <file> <key>
+//!
+//! For more information, try `conf get --help`.
 //! ```
 //!
 //! A command may return any of:
@@ -43,8 +52,8 @@
 //! work as error types without any glue.
 //!
 //! A `defcmd::Error` (the default `errors` feature) is the exception: defcmd renders the
-//! message, the `Caused by:` chain and the `hint:` line itself, with no `Error:` prefix, and
-//! exits with the error's own code, 1 by default. Any `std::error::Error` converts into it with
+//! `error:` line, the `Caused by:` chain and the `tip:` lines itself, and exits with the error's
+//! own code, 1 by default. Any `std::error::Error` converts into it with
 //! `?` — as `get` does with `ConfigError` — keeping the message and the chain.
 //!
 //! Every command converts its result on its own, so different commands in one tree can use
@@ -53,8 +62,8 @@
 //! Exit codes used by defcmd itself:
 //! - 0  success, and `--help` / `--version` (written to stdout)
 //! - 1  the command returned `Err` (or a `defcmd::Error` without its own code)
-//! - 2  usage error (unknown flag, missing value, bad value, ...), written to stderr as
-//!      `Error: ...` followed by a `help:` line with the usage and a pointer to `--help`.
+//! - 2  usage error (unknown flag, missing value, bad value, ...), written to stderr as an
+//!      `error:` line, the usage line and a pointer to `--help`.
 //!      Nushell exits 1 here; 2 keeps a usage error apart from `has` answering "no".
 //!
 //! A command that wants its own codes returns `ExitCode` or `Result<ExitCode, E>`.
@@ -131,7 +140,7 @@ fn get(
         .find(|(k, _)| *k == key)
         .ok_or_else(|| {
             defcmd::Error::msg(format!("key `{key}` not found in {}", file.display()))
-                .hint("check the spelling of the key")
+                .tip("check the spelling of the key")
         })?;
     println!("{value}");
     Ok(())
@@ -176,7 +185,7 @@ mod tests {
     }
 
     // `try_run_with` runs the real parse-and-dispatch path and captures defcmd's own output
-    // (help, usage errors and `Error:` lines). A body's `println!` is not captured.
+    // (help and `error:` reports). A body's `println!` is not captured.
     #[test]
     fn extra_argument_is_a_usage_error() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -187,6 +196,6 @@ mod tests {
         );
         assert_eq!(code, ExitCode::from(2));
         let err = String::from_utf8(err).unwrap();
-        assert!(err.starts_with("Error: unexpected argument 'extra'"));
+        assert!(err.starts_with("error: unexpected argument 'extra'"));
     }
 }

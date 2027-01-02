@@ -95,7 +95,7 @@ fn a_flag_of_the_root_that_is_not_global_cannot_come_before_the_word() {
     let (code, _, err) = run(&["copy", "--force", "remove", "z"]);
     assert_eq!(code, ExitCode::from(2));
     assert!(
-        err.starts_with("Error: flag '--force' has no effect before the subcommand 'remove'\n"),
+        err.starts_with("error: flag '--force' has no effect before the subcommand 'remove'\n"),
         "{err}"
     );
 }

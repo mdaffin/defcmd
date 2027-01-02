@@ -109,7 +109,7 @@ fn names_come_from_the_function_with_underscores_as_dashes() {
     let (code, _, err) = run(&["app", "list_all"]);
     assert_eq!(code, ExitCode::from(2));
     assert!(
-        err.starts_with("Error: unexpected argument 'list_all'\n"),
+        err.starts_with("error: unexpected argument 'list_all'\n"),
         "{err}"
     );
 }
@@ -180,8 +180,8 @@ Parameters:
     assert_eq!(code, ExitCode::from(2));
     assert_eq!(
         err,
-        "Error: missing required argument 'file'\n  \
-         help: Usage: app check <file>. Use `app check --help` for more information.\n"
+        "error: missing required argument 'file'\n\nUsage:\n  app check <file>\n\n\
+         For more information, try `app check --help`.\n"
     );
 }
 
