@@ -111,8 +111,6 @@
 //!
 //! `copy remove --help` lists `...files <path>: Files to remove.` under `Parameters:`, and
 //! `copy --help` shows only the first line of a command's doc comment in `Subcommands:`.
-//!
-//! The examples call the binary `copy`; the real name comes from the Cargo target.
 
 use defcmd::command;
 use std::path::PathBuf;

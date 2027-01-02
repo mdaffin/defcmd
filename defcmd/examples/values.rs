@@ -28,8 +28,6 @@
 //!   Defaults come from `display_arg`: `--timeout <duration>: ... (default: 30sec)`,
 //!   `--mode <fast|careful>: ... (default: 'fast')`. `NonZeroU32` is `#[parse(from_str)]`, so
 //!   it needs `Display` to show its default (`(default: 1)`).
-//!
-//! The examples call the binary `fetch`; the real name comes from the Cargo target.
 
 use defcmd::{ArgError, FromArg, command};
 use std::ffi::OsStr;
